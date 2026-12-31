@@ -1,0 +1,230 @@
+name: Android Emulator Tests
+
+on:
+  workflow_call:
+    inputs:
+      api_level:
+        description: "Android Emulator API level"
+        required: false
+        default: "34"
+        type: string
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: "Android Emulator API level"
+        required: false
+        default: "34"
+        type: choice
+        options:
+          - "34"
+          - "35"
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/**"
+      - "crates/**"
+      - "scripts/build-android.sh"
+      - "scripts/ci-verify-android-apk.sh"
+      - "scripts/ci-android-emulator-smoke.sh"
+      - ".github/workflows/android-emulator.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/**"
+      - "crates/**"
+      - "scripts/build-android.sh"
+      - "scripts/ci-verify-android-apk.sh"
+      - "scripts/ci-android-emulator-smoke.sh"
+      - ".github/workflows/android-emulator.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-emulator-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator-ui-and-smoke:
+    name: Android Emulator (x86_64 Instrumented + R8 Release Smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for Android SDK, Rust, and Emulator
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc || true
+          df -h
+
+      - name: Enable KVM hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: android-emu-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            android-emu-pnpm-
+
+      - name: Install Rust stable and x86_64-linux-android target
+        run: |
+          rustup toolchain install stable --target x86_64-linux-android
+          rustup default stable
+
+      - name: Setup Android SDK and NDK
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            SDK_ROOT="/usr/local/lib/android/sdk"
+            echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          else
+            SDK_ROOT="$ANDROID_HOME"
+          fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          COMPILE_SDK="$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' apps/mobile/src-tauri/gen/android/app/build.gradle.kts | head -n 1)"
+          COMPILE_SDK="${COMPILE_SDK:-37}"
+          if [ -n "$SDKMANAGER" ]; then
+            NEED_PKGS=()
+            [ -d "$SDK_ROOT/platform-tools" ] || NEED_PKGS+=("platform-tools")
+            if [ ! -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}.0" ] && [ ! -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}" ]; then
+              if "$SDKMANAGER" --list | grep -qE "^[[:space:]]*platforms;android-${COMPILE_SDK}\.0[[:space:]]"; then
+                NEED_PKGS+=("platforms;android-${COMPILE_SDK}.0")
+              else
+                NEED_PKGS+=("platforms;android-${COMPILE_SDK}")
+              fi
+            fi
+            if [ ! -d "$SDK_ROOT/build-tools/${COMPILE_SDK}.0.0" ]; then
+              BT_PKG="$("$SDKMANAGER" --list | awk -v sdk="${COMPILE_SDK}." '$1 ~ "^build-tools;" sdk {print $1}' | sort -V | tail -n 1 || true)"
+              if [ -n "$BT_PKG" ]; then
+                NEED_PKGS+=("$BT_PKG")
+              fi
+            fi
+            if [ "${#NEED_PKGS[@]}" -gt 0 ]; then
+              yes | "$SDKMANAGER" --licenses >/dev/null || true
+              "$SDKMANAGER" "${NEED_PKGS[@]}"
+            fi
+          fi
+          PINNED_NDK="$(sed -nE 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' apps/mobile/src-tauri/gen/android/app/build.gradle.kts 2>/dev/null | head -n 1 || true)"
+          PINNED_NDK="${PINNED_NDK:-27.2.12479018}"
+          if [ -d "$SDK_ROOT/ndk/${PINNED_NDK}" ]; then
+            NDK_BIN="$SDK_ROOT/ndk/${PINNED_NDK}"
+          elif [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "ndk;${PINNED_NDK}"
+            NDK_BIN="$SDK_ROOT/ndk/${PINNED_NDK}"
+          else
+            NDK_BIN=""
+          fi
+          if [ -z "$NDK_BIN" ] || [ ! -d "$NDK_BIN" ]; then
+            echo "::error::Android NDK not found under $SDK_ROOT/ndk and could not be installed."
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_BIN" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_BIN" >> "$GITHUB_ENV"
+          echo "Using Android NDK: $NDK_BIN"
+
+      - name: Cache Cargo and Gradle (x86_64)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            apps/mobile/src-tauri/target/
+            ~/.gradle/caches/
+            ~/.gradle/wrapper/
+          key: android-emu-x86_64-${{ hashFiles('apps/mobile/src-tauri/Cargo.toml', 'apps/mobile/src-tauri/Cargo.lock', 'Cargo.lock', 'apps/mobile/src-tauri/gen/android/app/build.gradle.kts') }}
+          restore-keys: |
+            android-emu-x86_64-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify mobile Cargo.lock aligns with pinned Tauri CLI
+        run: |
+          PINNED_VER="$(sed -n 's/^PINNED_TAURI_CLI="@tauri-apps\/cli@\([^"]*\)"/\1/p' scripts/build-android.sh)"
+          if [ ! -f apps/mobile/src-tauri/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path apps/mobile/src-tauri/Cargo.toml
+          fi
+          LOCK_VER="$(python3 -c 'import pathlib,re,sys; m=re.search(r"(?ms)^\[\[package\]\]\s+name = \"tauri\"\s+version = \"([^\"]+)\"", pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); print(m.group(1) if m else "")' apps/mobile/src-tauri/Cargo.lock)"
+          if [ -n "$PINNED_VER" ] && [ "$LOCK_VER" != "$PINNED_VER" ]; then
+            echo "Aligning tauri crate in Cargo.lock: ${LOCK_VER:-none} -> $PINNED_VER"
+            cargo update --manifest-path apps/mobile/src-tauri/Cargo.toml -p tauri --precise "$PINNED_VER"
+          fi
+          echo "Mobile Cargo.lock tauri version verified: $PINNED_VER"
+
+      - name: Build and verify R8 Release APK (x86_64)
+        run: |
+          bash scripts/build-android.sh --release --target x86_64 --allow-dev-signing
+          bash scripts/ci-verify-android-apk.sh --expected-abi x86_64 --require-release apps/mobile/dist/TiebaPrime-x86_64.apk
+          mkdir -p emulator-apks
+          cp -f apps/mobile/dist/TiebaPrime-x86_64.apk emulator-apks/TiebaPrime-x86_64-release.apk
+          ls -lh emulator-apks/TiebaPrime-x86_64-release.apk
+
+      - name: Build x86_64 Debug App APK and Instrumentation Test APK
+        run: |
+          set -euo pipefail
+          bash scripts/build-android.sh --sync-only
+          PINNED_TAURI_CLI="$(sed -n 's/^PINNED_TAURI_CLI="\([^"]*\)"/\1/p' scripts/build-android.sh | head -n 1)"
+          test -n "$PINNED_TAURI_CLI"
+          (cd apps/mobile/src-tauri && npx --yes "$PINNED_TAURI_CLI" android build --apk --debug --target x86_64 --split-per-abi)
+          (cd apps/mobile/src-tauri/gen/android && ./gradlew :app:assembleX86_64DebugAndroidTest -x rustBuildX86_64Debug --console=plain)
+          test -f apps/mobile/src-tauri/gen/android/app/build/outputs/apk/x86_64/debug/app-x86_64-debug.apk
+          test -f apps/mobile/src-tauri/gen/android/app/build/outputs/apk/androidTest/x86_64/debug/app-x86_64-debug-androidTest.apk
+          ls -lh apps/mobile/src-tauri/gen/android/app/build/outputs/apk/x86_64/debug/app-x86_64-debug.apk
+          ls -lh apps/mobile/src-tauri/gen/android/app/build/outputs/apk/androidTest/x86_64/debug/app-x86_64-debug-androidTest.apk
+
+      - name: Boot Android Emulator and run instrumented tests + debug/release smoke checks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api_level || '34' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/ci-emulator-runner.sh
+
+      - name: Upload emulator test reports, screenshots, UI dumps, and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-artifacts-api-${{ inputs.api_level || '34' }}
+          path: |
+            artifacts/emulator-debug/
+            artifacts/emulator-release/
+            artifacts/androidTest-device/
+            apps/mobile/src-tauri/gen/android/app/build/outputs/androidTest-results/connected/
+            apps/mobile/src-tauri/gen/android/app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 14

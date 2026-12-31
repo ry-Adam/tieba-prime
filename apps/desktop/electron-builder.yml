@@ -1,0 +1,86 @@
+appId: com.tieba-prime.desktop
+productName: Tieba Prime
+copyright: Copyright © 2026 Tieba Prime
+
+directories:
+  output: release
+  buildResources: resources
+
+files:
+  - dist/**/*
+  - package.json
+
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "**/*"
+  - from: resources/web
+    to: web
+    filter:
+      - "**/*"
+  - from: resources/icons
+    to: icons
+    filter:
+      - "*.png"
+      - "*.ico"
+
+asar: true
+compression: normal
+
+publish:
+  - provider: github
+    owner: ry-Adam
+    repo: tieba-prime
+
+win:
+  executableName: TiebaPrime
+  icon: resources/icons/icon.ico
+  artifactName: TiebaPrime-${version}-win-${arch}.${ext}
+  target:
+    - nsis
+    - portable
+    - zip
+  verifyUpdateCodeSignature: false
+
+nsis:
+  artifactName: TiebaPrime-${version}-win-${arch}-Setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 贴吧 Prime
+  uninstallDisplayName: 贴吧 Prime
+
+portable:
+  artifactName: TiebaPrime-${version}-win-${arch}-Portable.${ext}
+
+linux:
+  executableName: tieba-prime-desktop
+  icon: resources/icons/icon.png
+  target:
+    - AppImage
+    - deb
+  category: Network
+  synopsis: 贴吧 Prime 现代化贴吧客户端与智能吧务工作台
+  artifactName: TiebaPrime-${version}-${arch}.${ext}
+  desktop:
+    Name: 贴吧 Prime
+    Comment: 贴吧 Prime 现代化贴吧客户端与智能吧务工作台
+
+deb:
+  packageName: tieba-prime-desktop
+
+mac:
+  icon: resources/icons/icon.png
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.social-networking
+  artifactName: TiebaPrime-${version}-macos-${arch}.${ext}
+
+dmg:
+  title: 贴吧 Prime ${version}

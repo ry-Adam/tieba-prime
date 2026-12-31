@@ -1,0 +1,34 @@
+{
+  "name": "@tieba-prime/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "lint": "oxlint -D correctness src && eslint src",
+    "test:unit": "node --test src/tests/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/lib/**' --test-coverage-exclude='src/tests/**' src/tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@tailwindcss/vite": "^4.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-better-tailwindcss": "^4.12.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.1",
+    "lucide-svelte": "^1.0.1",
+    "oxlint": "^1.100.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.3.0",
+    "svelte-eslint-parser": "^1.13.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.79.0",
+    "vite": "^6.4.0"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@tieba-prime/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:visual": "playwright test visual_matrix.spec.ts",
+    "test:electron": "playwright test electron.spec.ts",
+    "contact-sheet": "node helpers/contact-sheet.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1"
+  }
+}

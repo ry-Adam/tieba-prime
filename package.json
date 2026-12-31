@@ -1,0 +1,20 @@
+{
+  "name": "tieba-prime",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.14.0",
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/ry-Adam/tieba-prime",
+  "description": "贴吧 Prime — 大号贴吧 Lite + 全规则智能巡检与吧务助手",
+  "scripts": {
+    "dev:web": "pnpm --filter @tieba-prime/web dev",
+    "build:web": "pnpm --filter @tieba-prime/web build",
+    "check:web": "pnpm --filter @tieba-prime/web check",
+    "lint": "pnpm --filter @tieba-prime/web lint",
+    "dev:desktop": "pnpm --filter @tieba-prime/desktop dev",
+    "build:desktop:win": "pnpm --filter @tieba-prime/desktop build:win",
+    "build:desktop:linux": "pnpm --filter @tieba-prime/desktop build:linux",
+    "build:desktop:mac": "pnpm --filter @tieba-prime/desktop build:mac",
+    "gate": "bash scripts/quality-gate.sh"
+  }
+}

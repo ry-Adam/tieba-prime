@@ -1,0 +1,28 @@
+{
+  "name": "@tieba-prime/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "贴吧 Prime 桌面客户端外壳与多账号内嵌浏览器管理",
+  "author": "ry-Adam <ry-Adam@users.noreply.github.com>",
+  "homepage": "https://github.com/ry-Adam/tieba-prime",
+  "repository": "https://github.com/ry-Adam/tieba-prime",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js dist-test/src/main/*.test.js",
+    "test:coverage": "tsc -p tsconfig.test.json && node --test --experimental-test-coverage --test-coverage-exclude='dist-test/tests/**' --test-coverage-exclude='**/*.test.js' dist-test/tests/*.test.js dist-test/src/main/*.test.js",
+    "build:win": "bash ../../scripts/build-desktop.sh win",
+    "build:linux": "bash ../../scripts/build-desktop.sh linux",
+    "build:mac": "bash ../../scripts/build-desktop.sh mac"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.8.2"
+  }
+}

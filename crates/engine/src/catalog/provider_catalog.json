@@ -1,0 +1,483 @@
+{
+  "version": "2026.12.29",
+  "updated_at": "2026-12-29T00:00:00Z",
+  "vendors": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.openai.com/v1",
+      "default_model": "gpt-4.1",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic (Claude)",
+      "region": "global",
+      "protocol": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "default_model": "claude-sonnet-4-20250514",
+      "requires_key": true,
+      "thinking_adapter": "anthropic_budget"
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "region": "global",
+      "protocol": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "default_model": "gemini-2.5-flash",
+      "requires_key": true,
+      "thinking_adapter": "gemini_budget"
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://openrouter.ai/api/v1",
+      "default_model": "openai/gpt-4.1",
+      "requires_key": true,
+      "thinking_adapter": "openrouter"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode Zen",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://opencode.ai/zen/v1",
+      "default_model": "big-pickle",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "opencode-go",
+      "name": "OpenCode Go",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "default_model": "glm-5.3",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "xai",
+      "name": "xAI (Grok)",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.x.ai/v1",
+      "default_model": "grok-3",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.groq.com/openai/v1",
+      "default_model": "llama-3.3-70b-versatile",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "region": "global",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.mistral.ai/v1",
+      "default_model": "mistral-large-latest",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.deepseek.com/v1",
+      "default_model": "deepseek-chat",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "siliconflow",
+      "name": "硅基流动",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "default_model": "Qwen/Qwen3-32B",
+      "requires_key": true,
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "dashscope",
+      "name": "通义千问 (百炼)",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "default_model": "qwen-plus",
+      "requires_key": true,
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi (月之暗面)",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.moonshot.cn/v1",
+      "default_model": "moonshot-v1-8k",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "zhipu",
+      "name": "智谱 GLM",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "default_model": "glm-4.5",
+      "requires_key": true,
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "volcengine",
+      "name": "火山方舟 (豆包)",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "default_model": "doubao-seed-1-6-250615",
+      "requires_key": true,
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "region": "cn",
+      "protocol": "open_ai_compat",
+      "base_url": "https://api.minimaxi.com/v1",
+      "default_model": "MiniMax-M1",
+      "requires_key": true,
+      "thinking_adapter": "openai_effort"
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama (本地)",
+      "region": "local",
+      "protocol": "ollama",
+      "base_url": "http://127.0.0.1:11434",
+      "default_model": "qwen3:8b",
+      "requires_key": false,
+      "thinking_adapter": "ollama_think"
+    },
+    {
+      "id": "lmstudio",
+      "name": "LM Studio (本地)",
+      "region": "local",
+      "protocol": "open_ai_compat",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "default_model": "local-model",
+      "requires_key": false,
+      "thinking_adapter": "openai_effort"
+    }
+  ],
+  "capability_rules": [
+    {
+      "id": "url-openrouter",
+      "match_url_substrings": ["openrouter.ai"],
+      "thinking_adapter": "openrouter"
+    },
+    {
+      "id": "url-dashscope",
+      "match_url_substrings": ["dashscope"],
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "url-siliconflow",
+      "match_url_substrings": ["siliconflow"],
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "url-volcengine",
+      "match_url_substrings": ["volces"],
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "url-zhipu",
+      "match_url_substrings": ["bigmodel"],
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "model-openai-gpt5-none",
+      "match_prefixes": ["gpt-5.1", "gpt-5.2", "openai/gpt-5.1", "openai/gpt-5.2"],
+      "group": "OpenAI",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "openai_effort_none",
+      "uses_max_completion_tokens": true,
+      "disallows_temperature_when_thinking": true
+    },
+    {
+      "id": "model-openai-gpt5",
+      "match_prefixes": ["gpt-5", "openai/gpt-5"],
+      "group": "OpenAI",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "openai_effort",
+      "uses_max_completion_tokens": true,
+      "disallows_temperature_when_thinking": true
+    },
+    {
+      "id": "model-openai-o-series",
+      "match_prefixes": ["o1", "o3", "o4", "openai/o1", "openai/o3", "openai/o4"],
+      "group": "OpenAI",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "openai_effort",
+      "uses_max_completion_tokens": true,
+      "disallows_temperature_when_thinking": true
+    },
+    {
+      "id": "model-openai-gpt4-vision",
+      "match_prefixes": ["gpt-4o", "gpt-4.1", "chatgpt-4o", "openai/gpt-4o", "openai/gpt-4.1"],
+      "group": "OpenAI",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-openai-general",
+      "match_prefixes": ["gpt-", "openai/", "text-"],
+      "group": "OpenAI",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-claude-reasoning",
+      "match_substrings": ["claude-4", "claude-sonnet-4", "claude-opus-4", "claude-3-7", "claude-3.7"],
+      "group": "Claude",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "anthropic_budget",
+      "disallows_temperature_when_thinking": true
+    },
+    {
+      "id": "model-claude-general",
+      "match_substrings": ["claude"],
+      "group": "Claude",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false,
+      "thinking_adapter": "anthropic_budget"
+    },
+    {
+      "id": "model-gemini-3",
+      "match_substrings": ["gemini-3"],
+      "group": "Gemini",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "gemini_level"
+    },
+    {
+      "id": "model-gemini-2.5",
+      "match_substrings": ["gemini-2.5"],
+      "group": "Gemini",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "gemini_budget"
+    },
+    {
+      "id": "model-gemini-general",
+      "match_substrings": ["gemini"],
+      "group": "Gemini",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false,
+      "thinking_adapter": "gemini_budget"
+    },
+    {
+      "id": "model-deepseek-reasoning",
+      "match_substrings": ["deepseek-r1", "deepseek-reasoner"],
+      "group": "DeepSeek",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": true
+    },
+    {
+      "id": "model-deepseek-general",
+      "match_substrings": ["deepseek"],
+      "group": "DeepSeek",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-qwen-vl-reasoning",
+      "match_substrings": ["qvq", "qwen3-vl"],
+      "group": "通义千问",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "model-qwen-vl",
+      "match_substrings": ["qwen-vl", "qwen2-vl", "qwen2.5-vl"],
+      "group": "通义千问",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-qwen-reasoning",
+      "match_substrings": ["qwen3", "qwq"],
+      "group": "通义千问",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "enable_thinking"
+    },
+    {
+      "id": "model-qwen-general",
+      "match_substrings": ["qwen"],
+      "group": "通义千问",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-glm-vision",
+      "match_substrings": ["glm-4v", "glm-4.5v", "glm-4.6v"],
+      "group": "智谱",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false,
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "model-glm-reasoning",
+      "match_substrings": ["glm-4.5", "glm-4.6", "glm-z1"],
+      "group": "智谱",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "model-glm-general",
+      "match_substrings": ["glm", "chatglm"],
+      "group": "智谱",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-kimi-reasoning",
+      "match_substrings": ["kimi-k2-thinking", "kimi-thinking", "k1.5"],
+      "group": "Kimi",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": true
+    },
+    {
+      "id": "model-kimi-general",
+      "match_substrings": ["kimi", "moonshot"],
+      "group": "Kimi",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-doubao-seed",
+      "match_substrings": ["doubao-seed"],
+      "group": "豆包",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "thinking_adapter": "thinking_toggle"
+    },
+    {
+      "id": "model-doubao-general",
+      "match_substrings": ["doubao"],
+      "group": "豆包",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-grok-reasoning",
+      "match_substrings": ["grok-3-mini", "grok-4"],
+      "group": "Grok",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": true
+    },
+    {
+      "id": "model-grok-general",
+      "match_substrings": ["grok"],
+      "group": "Grok",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-mistral-vision",
+      "match_substrings": ["pixtral"],
+      "group": "Mistral",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-mistral-general",
+      "match_substrings": ["mistral", "codestral", "mixtral"],
+      "group": "Mistral",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-llama-vision",
+      "match_substrings": ["llama-3.2-11b-vision", "llama-3.2-90b-vision", "llama-4"],
+      "group": "Llama",
+      "supports_vision": true,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-llama-general",
+      "match_substrings": ["llama"],
+      "group": "Llama",
+      "supports_vision": false,
+      "supports_tools": true,
+      "supports_reasoning": false
+    },
+    {
+      "id": "model-local-vision",
+      "match_substrings": ["llava", "minicpm-v", "bakllava", "moondream"],
+      "group": "本地",
+      "supports_vision": true,
+      "supports_tools": false,
+      "supports_reasoning": false
+    },
+    {
+      "id": "hint-generic-vision",
+      "match_substrings": ["vision", "-vl", "_vl"],
+      "supports_vision": true
+    },
+    {
+      "id": "hint-generic-reasoning",
+      "match_substrings": ["-thinking", "reasoner", "-r1"],
+      "supports_reasoning": true
+    }
+  ]
+}

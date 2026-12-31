@@ -1,0 +1,39 @@
+title: "[分享] "
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 分享类型
+      options:
+        - 角色卡
+        - 世界书
+        - 预设
+        - 玩法 / 写卡经验
+    validations:
+      required: true
+  - type: textarea
+    id: content
+    attributes:
+      label: 内容与用法
+      description: 简介、适用场景、推荐模型、是否开启 🟣 模糊召回；附件或链接也放这里。
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 版本与运行端
+      placeholder: 例如 源码构建 / Android
+  - type: input
+    id: source
+    attributes:
+      label: 来源与作者
+      description: 原创请填「原创」，改编请注明出处。
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 隐私与授权确认
+      options:
+        - label: 文件与截图中不含 BDUSS、STOKEN、Cookie、API Key 及他人隐私
+          required: true
+        - label: 我有权分享这些内容
+          required: true

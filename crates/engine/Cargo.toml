@@ -1,0 +1,38 @@
+[package]
+name = "tieba-prime-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+tieba-prime-domain.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+eventsource-stream.workspace = true
+async-trait.workspace = true
+aho-corasick.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+base64.workspace = true
+hex.workspace = true
+flate2 = { version = "1.2", default-features = false, features = ["rust_backend"] }
+lettre.workspace = true
+rand.workspace = true
+url.workspace = true
+rqrr.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+qrcode.workspace = true

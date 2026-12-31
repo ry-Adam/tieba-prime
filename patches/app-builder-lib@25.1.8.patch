@@ -1,0 +1,36 @@
+diff --git a/templates/nsis/multiUser.nsh b/templates/nsis/multiUser.nsh
+--- a/templates/nsis/multiUser.nsh
++++ b/templates/nsis/multiUser.nsh
+@@ -28,15 +28,16 @@
+       StrCpy $INSTDIR $perUserInstallationFolder
+     ${else}
+       StrCpy $0 "$LocalAppData\Programs"
+-      System::Store S
++      Push $1
++      Push $2
+       # Win7 has a per-user programfiles known folder and this can be a non-default location
+       System::Call 'SHELL32::SHGetKnownFolderPath(g "${FOLDERID_UserProgramFiles}", i ${KF_FLAG_CREATE}, p 0, *p .r2)i.r1'
+       ${If} $1 == 0
+-        System::Call '*$2(&w${NSIS_MAX_STRLEN} .s)'
+-        StrCpy $0 $1
++        System::Call 'KERNEL32::lstrcpynW(t .r0, p r2, i ${NSIS_MAX_STRLEN})'
+         System::Call 'OLE32::CoTaskMemFree(p r2)'
+       ${endif}
+-      System::Store L
++      Pop $2
++      Pop $1
+       StrCpy $INSTDIR "$0\${APP_FILENAME}"
+     ${endif}
+ 
+diff --git a/out/winPackager.js b/out/winPackager.js
+--- a/out/winPackager.js
++++ b/out/winPackager.js
+@@ -139,7 +139,7 @@
+             appInfo.shortVersionWindows || appInfo.getVersionInWeirdWindowsForm(),
+         ];
+         if (internalName != null) {
+-            args.push("--set-version-string", "InternalName", internalName, "--set-version-string", "OriginalFilename", "");
++            args.push("--set-version-string", "InternalName", internalName, "--set-version-string", "OriginalFilename", `${internalName}.exe`);
+         }
+         if (requestedExecutionLevel != null && requestedExecutionLevel !== "asInvoker") {
+             args.push("--set-requested-execution-level", requestedExecutionLevel);

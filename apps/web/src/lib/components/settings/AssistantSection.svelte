@@ -1,0 +1,196 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { slide } from 'svelte/transition';
+  import { assistantRp } from '$lib/stores/assistant-rp.svelte';
+  import { data } from '$lib/stores/data.svelte';
+  import { ui } from '$lib/stores/ui.svelte';
+  import { uniqueKey } from '$lib/utils/dedupe';
+  import type { AssistantPermissionDomain, PermissionPolicy } from '$lib/types';
+  import { permissionDomain } from '$lib/utils/labels';
+  import SearchableSelect from '../ai/SearchableSelect.svelte';
+  import { characterAvatarUrl, characterOption, type SearchableOption } from '../ai/rp-display';
+  import AssistantPermissionsEditor from '../ai/AssistantPermissionsEditor.svelte';
+  import Field from '../ui/Field.svelte';
+  import State from '../ui/State.svelte';
+  import KnowledgeSyncBar from '../knowledge/KnowledgeSyncBar.svelte';
+  import { saveAssistant } from './save';
+  import Section from './Section.svelte';
+
+  $effect(() => {
+    data.assistant.ensure();
+    data.lore.ensure();
+  });
+  const config = $derived(data.assistant.value);
+  const defaultCharacterId = $derived(assistantRp.globalCharacterId);
+  const selectedCharacter = $derived(assistantRp.characters.find((card) => card.id === defaultCharacterId));
+  const selectedAvatar = $derived(selectedCharacter && characterAvatarUrl(selectedCharacter));
+  const BUILTIN_OPTIONS: SearchableOption[] = [
+    { value: 'builtin-assistant', label: '贴吧助手', badge: '默认' },
+    { value: 'builtin-kurisu', label: '牧濑红莉栖 (Amadeus)', badge: '内置' },
+  ];
+  const characterOptions = $derived.by(() => {
+    const cards = assistantRp.characters.map((card) =>
+      characterOption(card, card.id === defaultCharacterId ? '默认' : undefined),
+    );
+    return BUILTIN_OPTIONS.map((fallback) => cards.find((card) => card.value === fallback.value) ?? fallback)
+      .concat(cards.filter((card) => !BUILTIN_OPTIONS.some((builtin) => builtin.value === card.value)));
+  });
+  const selectedRoleName = $derived(characterOptions.find((option) => option.value === defaultCharacterId)?.label ?? '角色卡');
+  const boundPreset = $derived(assistantRp.presets.find((preset) => preset.id === assistantRp.linkedPresetId(selectedCharacter ?? null)));
+  const boundPack = $derived(assistantRp.lorePacks.find((pack) =>
+    selectedCharacter?.bound_lore_pack_ids?.includes(pack.id) || pack.character_id === defaultCharacterId,
+  ));
+  const carryRules = $derived.by(() => {
+    const privatePacks = new Set(assistantRp.lorePacks.filter((pack) => pack.shared_with_analysis === false).map((pack) => pack.id));
+    return data.lore.value.filter((entry) => entry.shared_with_analysis !== false &&
+      (!entry.pack_id || (!entry.pack_id.startsWith('builtin-kurisu') && !entry.pack_id.startsWith('rpx-') && !privatePacks.has(entry.pack_id))));
+  });
+
+  $effect(() => {
+    if (config) untrack(() => void assistantRp.ensureOverview().catch(() => undefined));
+  });
+  const DOMAINS = Object.entries(permissionDomain) as Array<[AssistantPermissionDomain, (typeof permissionDomain)[AssistantPermissionDomain]]>;
+  const DEFAULTS: Record<AssistantPermissionDomain, PermissionPolicy> = {
+    browse_read: 'direct', local_annotation: 'confirm', moderation_write: 'confirm', loop_ban_write: 'confirm',
+    rule_management: 'confirm', notification_config: 'confirm', embedded_browser: 'direct',
+  };
+  const STYLES = [
+    { label: '干练', text: '你是贴吧 Prime 的随身助手。回答直接干练、有理有据，帮助用户高效逛贴、管理贴吧与编排巡检规则。' },
+    { label: '亲切', text: '你是贴吧 Prime 的随身助手。语气亲切自然，像一位熟悉贴吧的老朋友，先说结论，再耐心解释原因。' },
+    { label: '严谨', text: '你是贴吧 Prime 的随身助手。逐条列出依据和不确定之处，涉及处置时先说明影响范围，再给出建议。' },
+  ];
+  let persona = $state<string | null>(null);
+  let saving = $state(false);
+  async function saveLocked(mutate: (config: import('$lib/types').AssistantConfig) => void) {
+    if (saving) return;
+    saving = true;
+    try {
+      await saveAssistant(mutate);
+    } finally {
+      saving = false;
+    }
+  }
+  const personaText = $derived(persona ?? config?.persona_instruction ?? '');
+  const isDefault = $derived(!!config && !config.permissions.read_only_lock && DOMAINS.every(([d]) => config.permissions[d] === DEFAULTS[d]));
+</script>
+
+{#if !config}
+  {#if data.assistant.error}<State text={data.assistant.error} retry={() => data.assistant.load()} />{:else}<State loading />{/if}
+{:else}
+  {const permissions = $derived(config.permissions)}
+  <Section title="助手权限" tip="选「需确认」时，助手会先弹出操作确认卡，你点头才执行">
+    {#snippet action()}
+      {#if !isDefault}<button class="btn btn-quiet" disabled={saving} onclick={() => void saveLocked((c) => Object.assign(c.permissions, DEFAULTS, { read_only_lock: false }))}>恢复默认</button>{/if}
+    {/snippet}
+    <AssistantPermissionsEditor
+      mode="global"
+      {permissions}
+      disabled={saving}
+      onToggleReadOnly={(on) => void saveLocked((c) => (c.permissions.read_only_lock = on))}
+      onChangePolicy={(domain, policy) => void saveLocked((c) => (c.permissions[domain] = policy))}
+    />
+  </Section>
+
+  <Section title="聊天显示">
+    <Field label="思考过程（CoT）">
+      <select
+        class="field w-full px-2.5 py-2 text-sm sm:max-w-xs"
+        value={config.thinking_display_policy ?? 'follow_preset'}
+        disabled={saving}
+        onchange={(event) => {
+          const policy = event.currentTarget.value;
+          void saveLocked((c) => (c.thinking_display_policy = policy));
+        }}
+      >
+        <option value="follow_preset">跟随预设（推荐）</option>
+        <option value="always_hide">始终隐藏</option>
+        <option value="always_collapse">始终折叠</option>
+      </select>
+    </Field>
+  </Section>
+
+  <Section title="词库与指南在线更新">
+    <KnowledgeSyncBar onSynced={() => void data.lore.load()} />
+  </Section>
+
+  <Section title="默认角色">
+    <div class="space-y-3 rounded-xl border border-line bg-surface p-3.5">
+      <div class="flex items-center gap-2">
+        <div class="min-w-0 flex-1">
+          <SearchableSelect
+            options={characterOptions}
+            value={defaultCharacterId}
+            placeholder="默认角色"
+            searchPlaceholder="搜索角色…"
+            disabled={saving}
+            onchange={(id) => void saveLocked((current) => { current.default_character_id = id; })}
+          />
+        </div>
+        <button type="button" class="btn min-h-[38px] shrink-0" onclick={() => ui.openAssistantRp({ tab: 'characters', characterId: defaultCharacterId })}>管理角色卡</button>
+      </div>
+
+      {#if defaultCharacterId === 'builtin-assistant'}
+        <div class="space-y-2 border-t border-line pt-3" transition:slide={{ duration: 150 }}>
+          <div class="flex flex-wrap gap-1.5">
+            {#each STYLES as style (style.label)}
+              <button type="button" class="chip" aria-pressed={personaText === style.text} onclick={() => (persona = style.text)}>{style.label}</button>
+            {/each}
+          </div>
+          <textarea class="field field-sizing-content min-h-24" rows="4" value={personaText} oninput={(e) => (persona = e.currentTarget.value)} aria-label="人设与回复风格"></textarea>
+          {#if persona !== null && persona !== config.persona_instruction}
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn" onclick={() => (persona = null)}>还原</button>
+              <button type="button" class="btn btn-primary" disabled={saving} onclick={async () => {
+                const text = personaText;
+                await saveLocked((c) => (c.persona_instruction = text));
+                if (data.assistant.value?.persona_instruction === text) persona = null;
+              }}>{saving ? '保存中…' : '保存风格'}</button>
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <article class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2.5 rounded-xl border border-line bg-raised/70 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+          {#if selectedAvatar}
+            <img src={selectedAvatar} alt="" class="h-20 w-14 rounded-lg border border-line object-cover" />
+          {:else}
+            <span class="grid h-20 w-14 place-items-center rounded-lg border border-line bg-sunken text-xl font-semibold text-ink-2" aria-hidden="true">{Array.from(selectedRoleName)[0]}</span>
+          {/if}
+          <div class="min-w-0 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 class="font-semibold text-ink">{selectedRoleName}</h3>
+              {#each (defaultCharacterId.startsWith('builtin-') ? ['内置'] : selectedCharacter?.tags?.slice(0, 3) ?? []) as tag, i (uniqueKey(tag, i))}
+                <span class="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-text">{tag}</span>
+              {/each}
+            </div>
+            {#if selectedCharacter?.description}
+              <p class="line-clamp-2 text-xs text-ink-2">{selectedCharacter.description}</p>
+            {/if}
+            <div class="flex flex-wrap gap-1 text-[11px] text-ink-2">
+              <span class="max-w-full truncate rounded-full bg-sunken px-2 py-0.5">预设：{boundPreset?.name ?? '默认'}</span>
+              <span class="max-w-full truncate rounded-full bg-sunken px-2 py-0.5">世界书：{boundPack ? `${boundPack.name} · ${boundPack.entry_count} 条` : '未关联'}</span>
+            </div>
+          </div>
+          <div class="col-span-2 flex flex-wrap gap-1.5 sm:col-span-1 sm:flex-col">
+            <button type="button" class="btn min-h-[38px] px-2 text-xs" onclick={() => ui.openAssistantRp({ tab: 'characters', characterId: defaultCharacterId })}>编辑角色卡</button>
+            <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={!boundPack} onclick={() => ui.openAssistantRp({ tab: 'lore', packId: boundPack?.id })}>查看世界书</button>
+          </div>
+        </article>
+      {/if}
+    </div>
+  </Section>
+
+  <Section title="随身吧规">
+    {#if carryRules.length}
+      <div class="flex flex-wrap gap-1.5">
+        {#each carryRules as entry, i (uniqueKey(entry.id, i))}
+          <button
+            class="chip"
+            disabled={saving}
+            aria-pressed={config.mounted_lore_ids.includes(entry.id)}
+            onclick={() => void saveLocked((c) => (c.mounted_lore_ids = c.mounted_lore_ids.includes(entry.id) ? c.mounted_lore_ids.filter((id) => id !== entry.id) : [...c.mounted_lore_ids, entry.id]))}>{entry.title}</button
+          >
+        {/each}
+      </div>
+    {:else}<p class="text-sm text-ink-3">暂无吧规</p>{/if}
+  </Section>
+{/if}

@@ -1,0 +1,209 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-coverage:
+    timeout-minutes: 45
+    name: Rust Coverage (cargo-llvm-cov)
+    runs-on: ubuntu-latest
+    env:
+      # Initial conservative smoke floor (cargo-llvm-cov is not installed on the authoring host).
+      # Recalibrate RUST_MIN_* to the first measured CI baseline minus ~3-5 pts.
+      RUST_MIN_LINES: "1.0"
+      RUST_MIN_FUNCS: "1.0"
+      RUST_MIN_BRANCHES: "0.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain with llvm-tools-preview
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-coverage-workspace
+
+      - name: Run Rust workspace coverage (informational)
+        continue-on-error: true
+        run: bash scripts/ci-coverage.sh --rust --out-dir coverage-out
+
+      - name: Upload Rust coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-coverage
+          path: |
+            coverage-out/rust.lcov
+            coverage-out/rust-summary.json
+            coverage-out/coverage-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  web-coverage:
+    timeout-minutes: 15
+    name: Web Coverage (Node V8)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: cov-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            cov-pnpm-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Web unit test coverage and enforce thresholds
+        run: bash scripts/ci-coverage.sh --web --out-dir coverage-out --enforce-thresholds
+
+      - name: Upload Web coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage
+          path: |
+            coverage-out/web.lcov
+            coverage-out/web-summary.json
+            coverage-out/coverage-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  desktop-coverage:
+    timeout-minutes: 15
+    name: Desktop Coverage (Node V8)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: cov-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            cov-pnpm-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Desktop build, coverage, and enforce thresholds
+        run: bash scripts/ci-coverage.sh --desktop --out-dir coverage-out --enforce-thresholds
+
+      - name: Upload Desktop coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-coverage
+          path: |
+            coverage-out/desktop.lcov
+            coverage-out/desktop-summary.json
+            coverage-out/coverage-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage-summary:
+    timeout-minutes: 5
+    name: Coverage Summary
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [rust-coverage, web-coverage, desktop-coverage]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all coverage artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: coverage-out
+          merge-multiple: true
+
+      - name: Aggregate coverage summary table
+        env:
+          RUST_MIN_LINES: "1.0"
+          RUST_MIN_FUNCS: "1.0"
+          RUST_MIN_BRANCHES: "0.0"
+        run: bash scripts/ci-coverage.sh --summary-only --out-dir coverage-out --enforce-thresholds
+
+      - name: Upload aggregated coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: coverage-out
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Verify non-informational coverage jobs succeeded
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          informational = {"rust-coverage"}
+          bad = {
+              name: info.get("result")
+              for name, info in needs.items()
+              if name not in informational and info.get("result") != "success"
+          }
+          for name, info in sorted(needs.items()):
+              tag = " (informational)" if name in informational else ""
+              print(f"  - {name}{tag}: {info.get('result')}")
+          if bad:
+              print(f"ERROR: Coverage workflow failed; non-success job(s): {bad}", file=sys.stderr)
+              sys.exit(1)
+          print("All required coverage jobs succeeded.")
+          PY

@@ -1,0 +1,41 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / Web / Electron
+node_modules/
+dist/
+build/
+release/
+.svelte-kit/
+apps/web/dist/
+apps/desktop/dist/
+apps/desktop/dist-test/
+apps/desktop/release/
+apps/desktop/bin/
+apps/desktop/resources/bin/
+apps/desktop/resources/web/
+apps/mobile/dist/
+apps/mobile/src-tauri/target/
+apps/mobile/src-tauri/gen/
+tests/e2e/artifacts/
+tests/e2e/node_modules/
+
+# Secrets & local runtime data
+.env
+.env.*
+!.env.example
+*real-account*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.db*
+*.sqlite*
+data/
+logs/
+playwright-report/
+test-results/
+*.log
+.DS_Store

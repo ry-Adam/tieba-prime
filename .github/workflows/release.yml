@@ -1,0 +1,1121 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      skip_ci:
+        description: "Skip CI gate (manual dry-run only; ignored for v* tags)"
+        type: boolean
+        required: false
+        default: false
+      allow_dev_signing:
+        description: "Allow ephemeral dev signing for Android APK (manual test runs only; ignored/blocked on tag releases)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  check-release-meta:
+    name: Release Metadata & Parity Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate version parity, pnpm/Node, docs links, and secrets
+        run: bash scripts/ci-check-release-meta.sh
+
+  ci:
+    name: CI Gate
+    if: github.event_name == 'push' || inputs.skip_ci != true
+    uses: ./.github/workflows/ci.yml
+
+  build-linux:
+    name: Build Linux Desktop (${{ matrix.arch }})
+    timeout-minutes: 45
+    needs: [check-release-meta, ci]
+    if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            dpkg \
+            fakeroot \
+            squashfs-tools \
+            desktop-file-utils \
+            xvfb \
+            libgtk-3-0 \
+            libnss3 \
+            libgbm1 \
+            libasound2 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libxkbcommon0 \
+            libxdamage1 \
+            libxcomposite1 \
+            libxrandr2 \
+            libatspi2.0-0
+          sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2 || true
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get install -y --no-install-recommends ruby ruby-dev rpm
+            sudo gem install --no-document fpm
+            fpm --version
+          fi
+
+      - name: Install Rust stable toolchain
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --target ${{ matrix.rust_target }}
+          rustup default stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: linux-${{ matrix.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            linux-${{ matrix.arch }}-pnpm-
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: linux-${{ matrix.arch }}-release-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            linux-${{ matrix.arch }}-release-cargo-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux desktop artifacts (${{ matrix.arch }})
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          TARGET_ARCH: ${{ matrix.arch }}
+          USE_SYSTEM_FPM: ${{ matrix.arch == 'arm64' && 'true' || 'false' }}
+        run: bash scripts/build-desktop.sh linux
+
+      - name: Build Linux Lite single binary (${{ matrix.arch }})
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          cargo build --locked --release --features embed-web -p tieba-prime --bin tieba-prime --target ${{ matrix.rust_target }}
+          bash scripts/ci-smoke-lite.sh --expected-version "$VERSION" "target/${{ matrix.rust_target }}/release/tieba-prime"
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            bash scripts/ci-upgrade-smoke.sh --candidate "target/${{ matrix.rust_target }}/release/tieba-prime" --allow-no-previous
+          fi
+          mkdir -p dist-artifacts
+          tar -C "target/${{ matrix.rust_target }}/release" -czf "dist-artifacts/TiebaPrime-${VERSION}-Lite-linux-${{ matrix.arch }}.tar.gz" tieba-prime
+          ls -lh "dist-artifacts/TiebaPrime-${VERSION}-Lite-linux-${{ matrix.arch }}.tar.gz"
+
+      - name: Smoke test packaged Linux Electron app (${{ matrix.arch }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          UNPACKED="$(find apps/desktop/release -maxdepth 2 -type d -name 'linux*-unpacked' | head -n 1)"
+          test -n "$UNPACKED"
+          APP_BIN="$UNPACKED/tieba-prime-desktop"
+          if [ ! -x "$APP_BIN" ]; then
+            echo "ERROR: Expected executable $APP_BIN not found; contents of $UNPACKED:" >&2
+            ls -la "$UNPACKED" >&2
+            exit 1
+          fi
+          echo "  [SMOKE] Binary: $APP_BIN"
+          if ldd "$APP_BIN" | grep -q 'not found'; then
+            echo "ERROR: Missing shared libraries for $APP_BIN:" >&2
+            ldd "$APP_BIN" | grep 'not found' >&2
+            exit 1
+          fi
+          TMP_USER_DATA="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tp-electron-pkg-XXXXXX")"
+          APP_LOG="$TMP_USER_DATA/electron.log"
+          cleanup() {
+            if [ -n "${APP_PID:-}" ] && kill -0 "$APP_PID" 2>/dev/null; then
+              kill "$APP_PID" 2>/dev/null || true
+              wait "$APP_PID" 2>/dev/null || true
+            fi
+            rm -rf "$TMP_USER_DATA"
+          }
+          trap cleanup EXIT
+          env -u ELECTRON_RUN_AS_NODE -u TIEBA_PRIME_DEV_SERVER_URL -u TIEBA_PRIME_E2E_URL \
+            xvfb-run -a "$APP_BIN" --no-sandbox --disable-gpu --disable-dev-shm-usage --user-data-dir="$TMP_USER_DATA" \
+            >"$APP_LOG" 2>&1 &
+          APP_PID=$!
+          sleep 6
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "ERROR: Packaged Electron app exited prematurely" >&2
+            cat "$APP_LOG" >&2 || true
+            exit 1
+          fi
+          echo "  [OK] Packaged Electron app stayed alive without dev server URL"
+
+      - name: Collect Linux artifacts (${{ matrix.arch }})
+        run: |
+          mkdir -p dist-artifacts
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          APPIMAGE="$(find apps/desktop/release -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
+          DEB="$(find apps/desktop/release -maxdepth 1 -type f -name '*.deb' | head -n 1)"
+          test -n "$APPIMAGE" && cp "$APPIMAGE" "dist-artifacts/TiebaPrime-${VERSION}-linux-${{ matrix.arch }}.AppImage"
+          test -n "$DEB" && cp "$DEB" "dist-artifacts/TiebaPrime-${VERSION}-linux-${{ matrix.arch }}.deb"
+          ls -lh dist-artifacts/
+
+      - name: Upload Linux artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: tieba-prime-linux-${{ matrix.arch }}
+          path: dist-artifacts/*
+          if-no-files-found: error
+
+  build-windows:
+    timeout-minutes: 45
+    needs: [check-release-meta, ci]
+    if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
+    name: Build Windows Desktop (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --target ${{ matrix.rust_target }}
+          rustup default stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: windows-${{ matrix.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            windows-${{ matrix.arch }}-pnpm-
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: windows-${{ matrix.arch }}-release-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            windows-${{ matrix.arch }}-release-cargo-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web frontend and Rust backend (${{ matrix.arch }})
+        shell: bash
+        run: |
+          pnpm --filter @tieba-prime/web build
+          cargo build --locked --release --target ${{ matrix.rust_target }} -p tieba-prime
+          rm -rf apps/desktop/resources/web
+          mkdir -p apps/desktop/resources/bin apps/desktop/resources/web
+          cp "target/${{ matrix.rust_target }}/release/tieba-prime.exe" apps/desktop/resources/bin/tieba-prime.exe
+          cp -r apps/web/dist/. apps/desktop/resources/web/
+
+      - name: Package Windows desktop installer (${{ matrix.arch }})
+        shell: bash
+        env:
+          SKIP_WEB_BUILD: "1"
+          SKIP_RUST_BUILD: "1"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: pnpm --filter @tieba-prime/desktop build:win
+
+      - name: Build Windows Lite single binary (${{ matrix.arch }})
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          cargo build --locked --release --target ${{ matrix.rust_target }} --features embed-web -p tieba-prime --bin tieba-prime
+          mkdir -p dist-artifacts
+          cp "target/${{ matrix.rust_target }}/release/tieba-prime.exe" "dist-artifacts/TiebaPrime-${VERSION}-Lite-win-${{ matrix.arch }}.exe"
+          ls -lh "dist-artifacts/TiebaPrime-${VERSION}-Lite-win-${{ matrix.arch }}.exe"
+
+      - name: Smoke test Windows Lite binary (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $exe = "target/${{ matrix.rust_target }}/release/tieba-prime.exe"
+          $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tp-win-smoke-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          $proc = $null
+          try {
+            $proc = Start-Process -FilePath $exe -ArgumentList @("--host", "127.0.0.1", "--port", "$port", "--data-dir", $tmpDir, "--no-open") -PassThru -NoNewWindow
+            $health = $null
+            for ($i = 0; $i -lt 60; $i++) {
+              if ($proc.HasExited) { throw "Windows Lite exited prematurely with code $($proc.ExitCode)" }
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+                break
+              } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $health -or -not $health.ok) { throw "GET /api/health failed or returned ok!=true" }
+            $reported = if ($health.data -and $health.data.version) { $health.data.version } else { $health.version }
+            if ($reported -ne $version) { throw "Version mismatch: expected $version, got $reported" }
+            $accountsResp = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/accounts" -UseBasicParsing -TimeoutSec 5
+            if ($accountsResp.StatusCode -ne 200) { throw "GET /api/accounts returned $($accountsResp.StatusCode)" }
+            $indexResp = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -UseBasicParsing -TimeoutSec 5
+            if ($indexResp.StatusCode -ne 200 -or $indexResp.Content -notmatch 'tieba|<div id="app"') {
+              throw "GET / did not return expected Tieba HTML"
+            }
+            Write-Host "  [OK] Windows Lite smoke passed on port $port (version=$reported)"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
+          }
+
+      - name: Collect Windows artifacts (${{ matrix.arch }})
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          find apps/desktop/release -maxdepth 1 -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.msi' \) -exec cp {} dist-artifacts/ \;
+          ls -lh dist-artifacts/
+
+      - name: Upload Windows artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: tieba-prime-windows-${{ matrix.arch }}
+          path: dist-artifacts/*
+          if-no-files-found: error
+
+  build-macos:
+    timeout-minutes: 45
+    needs: [check-release-meta, ci]
+    if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
+    name: Build macOS Desktop (${{ matrix.arch }})
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            rust_target: aarch64-apple-darwin
+          - arch: x64
+            rust_target: x86_64-apple-darwin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: macos-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            macos-pnpm-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Rust stable toolchain and macOS target
+        run: |
+          rustup toolchain install stable --target ${{ matrix.rust_target }}
+          rustup default stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: macos-${{ matrix.arch }}-release-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            macos-${{ matrix.arch }}-release-cargo-
+
+      - name: Build Rust backend (${{ matrix.rust_target }})
+        shell: bash
+        run: |
+          cargo build --locked --release -p tieba-prime --target ${{ matrix.rust_target }}
+          file target/${{ matrix.rust_target }}/release/tieba-prime
+
+      - name: Build web frontend and stage macOS resources
+        shell: bash
+        run: |
+          pnpm --filter @tieba-prime/web build
+          rm -rf apps/desktop/resources/bin apps/desktop/resources/web
+          mkdir -p apps/desktop/resources/bin apps/desktop/resources/web
+          cp target/${{ matrix.rust_target }}/release/tieba-prime apps/desktop/resources/bin/tieba-prime
+          chmod +x apps/desktop/resources/bin/tieba-prime
+          cp -r apps/web/dist/. apps/desktop/resources/web/
+
+      - name: Package macOS desktop DMG (${{ matrix.arch }})
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          pnpm --filter @tieba-prime/desktop build
+          pnpm --filter @tieba-prime/desktop exec electron-builder --mac dmg --${{ matrix.arch }} --config electron-builder.yml --publish never
+
+      - name: Build macOS Lite single binary (${{ matrix.arch }})
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          cargo build --locked --release --features embed-web -p tieba-prime --bin tieba-prime --target ${{ matrix.rust_target }}
+          bash scripts/ci-smoke-lite.sh --expected-version "$VERSION" "target/${{ matrix.rust_target }}/release/tieba-prime"
+          mkdir -p dist-artifacts
+          tar -C "target/${{ matrix.rust_target }}/release" -czf "dist-artifacts/TiebaPrime-${VERSION}-Lite-macos-${{ matrix.arch }}.tar.gz" tieba-prime
+          ls -lh "dist-artifacts/TiebaPrime-${VERSION}-Lite-macos-${{ matrix.arch }}.tar.gz"
+
+      - name: Collect macOS artifacts (${{ matrix.arch }})
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          find apps/desktop/release -maxdepth 1 -type f -name '*.dmg' -exec cp {} dist-artifacts/ \;
+          ls -lh dist-artifacts/
+
+      - name: Upload macOS artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: tieba-prime-macos-${{ matrix.arch }}
+          path: dist-artifacts/*
+          if-no-files-found: error
+
+  build-android:
+    timeout-minutes: 60
+    needs: [check-release-meta, ci]
+    if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
+    name: Build Android APK (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            abi: arm64-v8a
+            rust_target: aarch64-linux-android
+          - arch: armv7
+            abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+          - arch: x86_64
+            abi: x86_64
+            rust_target: x86_64-linux-android
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: android-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            android-pnpm-
+
+      - name: Install Rust stable and Android target (${{ matrix.rust_target }})
+        run: |
+          rustup toolchain install stable --target ${{ matrix.rust_target }}
+          rustup default stable
+
+      - name: Setup Android SDK and NDK
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            SDK_ROOT="/usr/local/lib/android/sdk"
+            echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          else
+            SDK_ROOT="$ANDROID_HOME"
+          fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          GRADLE_FILE="apps/mobile/src-tauri/gen/android/app/build.gradle.kts"
+          COMPILE_SDK=""
+          if [ -f "$GRADLE_FILE" ]; then
+            COMPILE_SDK="$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE" | head -n 1)"
+          fi
+          COMPILE_SDK="${COMPILE_SDK:-37}"
+          if [ -n "$SDKMANAGER" ]; then
+            NEED_PKGS=()
+            [ -d "$SDK_ROOT/platform-tools" ] || NEED_PKGS+=("platform-tools")
+            if [ ! -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}.0" ] && [ ! -d "$SDK_ROOT/platforms/android-${COMPILE_SDK}" ]; then
+              if "$SDKMANAGER" --list | grep -qE "^[[:space:]]*platforms;android-${COMPILE_SDK}\.0[[:space:]]"; then
+                NEED_PKGS+=("platforms;android-${COMPILE_SDK}.0")
+              else
+                NEED_PKGS+=("platforms;android-${COMPILE_SDK}")
+              fi
+            fi
+            if [ ! -d "$SDK_ROOT/build-tools/${COMPILE_SDK}.0.0" ]; then
+              BT_PKG="$("$SDKMANAGER" --list | awk -v sdk="${COMPILE_SDK}." '$1 ~ "^build-tools;" sdk {print $1}' | sort -V | tail -n 1 || true)"
+              if [ -n "$BT_PKG" ]; then
+                NEED_PKGS+=("$BT_PKG")
+              fi
+            fi
+            if [ "${#NEED_PKGS[@]}" -gt 0 ]; then
+              yes | "$SDKMANAGER" --licenses >/dev/null || true
+              "$SDKMANAGER" "${NEED_PKGS[@]}"
+            fi
+          fi
+          PINNED_NDK="$(sed -nE 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' apps/mobile/src-tauri/gen/android/app/build.gradle.kts 2>/dev/null | head -n 1 || true)"
+          PINNED_NDK="${PINNED_NDK:-27.2.12479018}"
+          if [ -d "$SDK_ROOT/ndk/${PINNED_NDK}" ]; then
+            NDK_BIN="$SDK_ROOT/ndk/${PINNED_NDK}"
+          elif [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "ndk;${PINNED_NDK}"
+            NDK_BIN="$SDK_ROOT/ndk/${PINNED_NDK}"
+          else
+            NDK_BIN=""
+          fi
+          if [ -z "$NDK_BIN" ] || [ ! -d "$NDK_BIN" ]; then
+            echo "::error::Android NDK not found under $SDK_ROOT/ndk and could not be installed."
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_BIN" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_BIN" >> "$GITHUB_ENV"
+          echo "Using Android NDK: $NDK_BIN"
+
+      - name: Cache Cargo and Gradle (${{ matrix.arch }})
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            apps/mobile/src-tauri/target/
+            ~/.gradle/caches/
+            ~/.gradle/wrapper/
+          key: android-${{ matrix.arch }}-release-${{ hashFiles('apps/mobile/src-tauri/Cargo.toml', 'Cargo.lock') }}
+          restore-keys: |
+            android-${{ matrix.arch }}-release-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate mobile Cargo.lock aligned with pinned Tauri CLI
+        run: |
+          PINNED_VER="$(sed -n 's/^PINNED_TAURI_CLI="@tauri-apps\/cli@\([^"]*\)"/\1/p' scripts/build-android.sh)"
+          if [ ! -f apps/mobile/src-tauri/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path apps/mobile/src-tauri/Cargo.toml
+          fi
+          LOCK_VER="$(python3 -c 'import pathlib,re,sys; m=re.search(r"(?ms)^\[\[package\]\]\s+name = \"tauri\"\s+version = \"([^\"]+)\"", pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); print(m.group(1) if m else "")' apps/mobile/src-tauri/Cargo.lock)"
+          if [ -n "$PINNED_VER" ] && [ "$LOCK_VER" != "$PINNED_VER" ]; then
+            echo "Aligning tauri crate in Cargo.lock: ${LOCK_VER:-none} -> $PINNED_VER"
+            cargo update --manifest-path apps/mobile/src-tauri/Cargo.toml -p tauri --precise "$PINNED_VER"
+          fi
+          echo "Mobile Cargo.lock tauri version verified: $PINNED_VER"
+
+      - name: Configure Android release signing
+        id: android-signing
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          ALLOW_DEV_SIGNING_INPUT: ${{ inputs.allow_dev_signing || false }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          IS_TAG_RELEASE=0
+          if [ "$EVENT_NAME" = "push" ] && [[ "$REF_NAME" == refs/tags/v* ]]; then
+            IS_TAG_RELEASE=1
+          fi
+
+          HAS_KS=0; [ -n "$ANDROID_KEYSTORE_BASE64" ] && HAS_KS=1
+          HAS_KP=0; [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && HAS_KP=1
+          HAS_AL=0; [ -n "$ANDROID_KEY_ALIAS" ] && HAS_AL=1
+          HAS_KEYP=0; [ -n "$ANDROID_KEY_PASSWORD" ] && HAS_KEYP=1
+          SET_COUNT=$((HAS_KS + HAS_KP + HAS_AL))
+
+          if [ "$SET_COUNT" -eq 3 ]; then
+            KS_PATH="$RUNNER_TEMP/tieba-prime-release.keystore"
+            (
+              umask 077
+              printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KS_PATH"
+            )
+            chmod 600 "$KS_PATH"
+            if [ ! -s "$KS_PATH" ]; then
+              rm -f "$KS_PATH"
+              echo "::error::Decoded ANDROID_KEYSTORE_BASE64 is empty."
+              exit 1
+            fi
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$KS_PATH" >> "$GITHUB_OUTPUT"
+            echo "  [OK] Configured Android release signing keystore at $KS_PATH (key_password_explicit=$HAS_KEYP)"
+            exit 0
+          fi
+
+          if [ "$SET_COUNT" -gt 0 ] || [ "$HAS_KEYP" -eq 1 ]; then
+            echo "::error::Incomplete Android release signing secrets. Provide all of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS (optional ANDROID_KEY_PASSWORD defaults to ANDROID_KEYSTORE_PASSWORD)."
+            exit 1
+          fi
+
+          if [ "$IS_TAG_RELEASE" -eq 0 ] && { [ "$EVENT_NAME" = "schedule" ] || [ "$ALLOW_DEV_SIGNING_INPUT" = "true" ]; }; then
+            echo "::warning::Using ephemeral dev signing (--allow-dev-signing) for non-tag build ($EVENT_NAME). Do NOT distribute this APK or expect in-place upgrades."
+            echo "mode=dev-ephemeral" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "::error::Missing Android release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS; optional ANDROID_KEY_PASSWORD). Tag releases fail closed to prevent publishing throwaway dev certificates that break in-place upgrades."
+          exit 1
+
+      - name: Build Android APK (${{ matrix.arch }})
+        shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.android-signing.outputs.mode }}
+          TIEBA_PRIME_KEYSTORE_PATH: ${{ steps.android-signing.outputs.keystore_path }}
+          TIEBA_PRIME_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TIEBA_PRIME_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TIEBA_PRIME_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ "$SIGNING_MODE" = "release" ]; then
+            bash scripts/build-android.sh --release --target "${{ matrix.arch }}"
+          elif [ "$SIGNING_MODE" = "dev-ephemeral" ]; then
+            unset TIEBA_PRIME_KEYSTORE_PATH TIEBA_PRIME_KEYSTORE_PASS TIEBA_PRIME_KEY_ALIAS TIEBA_PRIME_KEY_PASS
+            bash scripts/build-android.sh --release --allow-dev-signing --target "${{ matrix.arch }}"
+          else
+            echo "::error::Unexpected signing mode: $SIGNING_MODE"
+            exit 1
+          fi
+
+      - name: Verify R8 optimization is enabled for release builds
+        shell: bash
+        run: |
+          GRADLE_FILE="apps/mobile/src-tauri/gen/android/app/build.gradle.kts"
+          if [ ! -f "$GRADLE_FILE" ]; then
+            echo "::error::Expected generated Gradle file not found after Android build: $GRADLE_FILE"
+            exit 1
+          fi
+          if ! grep -qE 'isMinifyEnabled\s*=\s*true|enable\s*=\s*true' "$GRADLE_FILE"; then
+            echo "::error::R8 optimization/minification does not appear enabled in $GRADLE_FILE"
+            exit 1
+          fi
+          echo "  [OK] R8 release optimization verified in $GRADLE_FILE"
+
+      - name: Verify Android Release APK (size, DEX JNI, .so exports, apksigner)
+        run: |
+          APK="$(find apps/mobile/dist -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          bash scripts/ci-verify-android-apk.sh --expected-abi "${{ matrix.abi }}" --require-release "$APK"
+
+      - name: Remove temporary Android release keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/tieba-prime-release.keystore"
+
+      - name: Collect Android artifacts (${{ matrix.arch }})
+        run: |
+          mkdir -p dist-artifacts
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          APK="$(find apps/mobile/dist -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" "dist-artifacts/TiebaPrime-${VERSION}-android-${{ matrix.arch }}.apk"
+          ls -lh dist-artifacts/
+
+      - name: Upload Android artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: tieba-prime-android-${{ matrix.arch }}
+          path: dist-artifacts/*
+          if-no-files-found: error
+
+  android-emulator:
+    name: Android Emulator Smoke
+    if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.skip_ci != true
+    uses: ./.github/workflows/android-emulator.yml
+
+  docker-build:
+    name: Docker Build (${{ matrix.arch }})
+    timeout-minutes: 30
+    needs: [check-release-meta, ci, build-linux, build-windows, build-macos, build-android, android-emulator]
+    if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.check-release-meta.result == 'success' && needs.ci.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.android-emulator.result == 'success'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-22.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image name
+        id: image
+        env:
+          REPO: ${{ github.repository }}
+        run: echo "name=ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+          labels: |
+            org.opencontainers.image.title=Tieba Prime
+            org.opencontainers.image.description=Tieba Prime server & web console (multi-arch)
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - name: Build and push platform image by digest (${{ matrix.arch }})
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=docker-release-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-release-${{ matrix.arch }}
+
+      - name: Export platform digest (${{ matrix.arch }})
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          test -n "$DIGEST"
+          touch "/tmp/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker-publish:
+    name: Docker Multi-Arch Build & Push (GHCR)
+    timeout-minutes: 15
+    needs: [docker-build]
+    if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.docker-build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Compute lowercase GHCR image name
+        id: image
+        env:
+          REPO: ${{ github.repository }}
+        run: echo "name=ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: docker-digest-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=sha-
+          labels: |
+            org.opencontainers.image.title=Tieba Prime
+            org.opencontainers.image.description=Tieba Prime server & web console (multi-arch)
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - name: Create and push multi-arch manifest list
+        working-directory: /tmp/digests
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          IMAGE_VERSION: ${{ steps.meta.outputs.version }}
+          DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ARGS=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && ARGS+=(-t "$tag")
+          done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          SOURCES=()
+          for f in *; do
+            SOURCES+=("${IMAGE}@sha256:${f}")
+          done
+          echo "Merging ${#SOURCES[@]} platform digests: ${SOURCES[*]}"
+          test "${#SOURCES[@]}" -eq 2
+          docker buildx imagetools create "${ARGS[@]}" "${SOURCES[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${IMAGE_VERSION}"
+
+      - name: Record Docker image tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Docker Multi-Arch Image"
+            echo "- Platforms: \`linux/amd64,linux/arm64\` (native runners)"
+            echo "- Tags:"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    name: Create Draft GitHub Release
+    timeout-minutes: 15
+    needs: [check-release-meta, ci, build-linux, build-windows, build-macos, build-android, android-emulator, docker-publish]
+    if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.check-release-meta.result == 'success' && needs.ci.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.android-emulator.result == 'success' && needs.docker-publish.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout CHANGELOG.md
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: tieba-prime-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          LC_ALL=C sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          ver = tag[1:] if tag.startswith("v") else tag
+          assets_dir = Path("release-assets")
+
+          def extract_changelog_section(version: str) -> str:
+              changelog = Path("CHANGELOG.md")
+              if not changelog.is_file():
+                  return ""
+              text = changelog.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  rf"(?ms)^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
+              )
+              m = pattern.search(text)
+              return m.group(1).strip() if m else ""
+
+          def fmt_size(name: str) -> str:
+              p = assets_dir / name
+              if not p.is_file():
+                  raise SystemExit(f"ERROR: Missing expected release asset: {name}")
+              return f"{p.stat().st_size / (1024 * 1024):.1f} MiB"
+
+          def link_cell(name: str) -> str:
+              return f"[`{name}`](https://github.com/{repo}/releases/download/{tag}/{name})"
+
+          quick_rows = [
+              ("Windows 10/11 (x64)", f"TiebaPrime-{ver}-win-x64-Setup.exe", "安装版（推荐）；无安装需求改选 ZIP"),
+              ("Windows 10/11 (ARM64)", f"TiebaPrime-{ver}-win-arm64-Setup.exe", "ARM 设备桌面安装版"),
+              ("macOS (Apple Silicon)", f"TiebaPrime-{ver}-macos-arm64.dmg", "M1/M2/M3/M4 系列 Mac"),
+              ("macOS (Intel)", f"TiebaPrime-{ver}-macos-x64.dmg", "Intel 芯片 Mac"),
+              ("Linux (x64, Debian/Ubuntu)", f"TiebaPrime-{ver}-linux-x64.deb", "或使用同目录 AppImage"),
+              ("Android（绝大多数手机）", f"TiebaPrime-{ver}-android-arm64.apk", "arm64-v8a"),
+              ("只需浏览器轻享版 (Windows x64)", f"TiebaPrime-{ver}-Lite-win-x64.exe", "单文件，启动后打开系统浏览器"),
+              ("只需浏览器轻享版 (Linux x64)", f"TiebaPrime-{ver}-Lite-linux-x64.tar.gz", "解压后运行 `tieba-prime`"),
+          ]
+
+          all_assets = [
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64-Setup.exe", "x64 安装版（推荐）"),
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64.zip", "x64 解压版（解压到固定目录后运行）"),
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64-Portable.exe", "x64 单文件便携版（易触发安全软件误报）"),
+              ("Windows Lite", f"TiebaPrime-{ver}-Lite-win-x64.exe", "x64 浏览器轻享单文件"),
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64-Setup.exe", "ARM64 安装版"),
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64.zip", "ARM64 解压版"),
+              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64-Portable.exe", "ARM64 单文件便携版（易触发安全软件误报）"),
+              ("Windows Lite", f"TiebaPrime-{ver}-Lite-win-arm64.exe", "ARM64 浏览器轻享单文件"),
+              ("macOS Desktop", f"TiebaPrime-{ver}-macos-arm64.dmg", "Apple Silicon (arm64) 桌面端"),
+              ("macOS Desktop", f"TiebaPrime-{ver}-macos-x64.dmg", "Intel (x64) 桌面端"),
+              ("macOS Lite", f"TiebaPrime-{ver}-Lite-macos-arm64.tar.gz", "Apple Silicon (arm64) 浏览器轻享版"),
+              ("macOS Lite", f"TiebaPrime-{ver}-Lite-macos-x64.tar.gz", "Intel (x64) 浏览器轻享版"),
+              ("Linux Desktop", f"TiebaPrime-{ver}-linux-x64.AppImage", "x64 AppImage"),
+              ("Linux Desktop", f"TiebaPrime-{ver}-linux-x64.deb", "x64 Debian/Ubuntu 安装包"),
+              ("Linux Lite", f"TiebaPrime-{ver}-Lite-linux-x64.tar.gz", "x64 浏览器轻享版"),
+              ("Linux Desktop", f"TiebaPrime-{ver}-linux-arm64.AppImage", "ARM64 AppImage"),
+              ("Linux Desktop", f"TiebaPrime-{ver}-linux-arm64.deb", "ARM64 Debian/Ubuntu 安装包"),
+              ("Linux Lite", f"TiebaPrime-{ver}-Lite-linux-arm64.tar.gz", "ARM64 浏览器轻享版"),
+              ("Android", f"TiebaPrime-{ver}-android-arm64.apk", "arm64-v8a（绝大多数现代手机）"),
+              ("Android", f"TiebaPrime-{ver}-android-armv7.apk", "armeabi-v7a（旧 32 位设备）"),
+              ("Android", f"TiebaPrime-{ver}-android-x86_64.apk", "x86_64（模拟器 / 部分平板）"),
+          ]
+
+          changelog_body = extract_changelog_section(ver)
+
+          lines = [
+              f"# Tieba Prime {tag}",
+              "",
+          ]
+          if changelog_body:
+              lines.extend([
+                  "## 更新内容",
+                  "",
+                  changelog_body,
+                  "",
+                  f"完整更新日志见 [CHANGELOG.md](https://github.com/{repo}/blob/{tag}/CHANGELOG.md)。",
+                  "",
+              ])
+          else:
+              lines.extend([
+                  f"详细变更说明见 [CHANGELOG.md](https://github.com/{repo}/blob/{tag}/CHANGELOG.md)。",
+                  "",
+              ])
+          lines.extend([
+              "## 快速选包",
+              "",
+              "| 使用设备 | 推荐下载 | 大小 | 说明 |",
+              "| :--- | :--- | ---: | :--- |",
+          ])
+          for device, fname, note in quick_rows:
+              lines.append(f"| {device} | {link_cell(fname)} | {fmt_size(fname)} | {note} |")
+
+          lines.extend([
+              "",
+              "## 全部构建产物（21 个文件 + `SHA256SUMS.txt`）",
+              "",
+              "| 类别 | 文件 | 大小 | 说明 |",
+              "| :--- | :--- | ---: | :--- |",
+          ])
+          for category, fname, note in all_assets:
+              lines.append(f"| {category} | {link_cell(fname)} | {fmt_size(fname)} | {note} |")
+
+          lines.extend([
+              "",
+              "校验文件：[`SHA256SUMS.txt`](https://github.com/"
+              f"{repo}/releases/download/{tag}/SHA256SUMS.txt)",
+              "",
+              "## 重要说明",
+              "",
+              "- **架构与体积**：桌面端基于 Electron（内含 Chromium 运行时，因此安装包较大）；Rust 核心使用 `rustls` TLS 栈（无 OpenSSL 依赖），SQLite 通过 `libsqlite3-sys` 捆绑 C 实现。",
+              "- **Windows / macOS 未签名**：本开源项目暂未购买商业 OV/EV 或 Apple Developer ID 签名证书，首次运行可能触发系统拦截提示。请按以下文档处理：",
+              f"  - Windows SmartScreen：[README · Windows SmartScreen 放行说明](https://github.com/{repo}/blob/{tag}/README.md#windows-smartscreen-放行说明)",
+              f"  - Windows 安全软件误报排查：[docs/guides/windows-antivirus-faq.md](https://github.com/{repo}/blob/{tag}/docs/guides/windows-antivirus-faq.md)",
+              f"  - macOS Gatekeeper：[README · macOS Gatekeeper 放行说明](https://github.com/{repo}/blob/{tag}/README.md#macos-gatekeeper-放行说明)",
+              "- **Windows Portable 版提示**：`*-Portable.exe` 每次启动都会向临时目录释放组件，更容易被安全软件误报；日常使用建议优先选择 `*-Setup.exe` 或 `*-win-*.zip`（解压到固定目录后运行）。",
+              "- **Android 签名说明**：Android 各架构 APK 均使用统一固定发布密钥签名，后续版本支持直接覆盖升级、保留本地账号与数据。",
+              "",
+              "## 校验下载完整性（SHA-256）",
+              "",
+              "> 注意：`SHA256SUMS.txt` 未经独立数字签名，仅用于核对下载文件是否损坏或与当前发布页一致。",
+              "",
+              "**Windows PowerShell**",
+              "```powershell",
+              f"Get-FileHash .\\TiebaPrime-{ver}-win-x64-Setup.exe -Algorithm SHA256",
+              "```",
+              "",
+              "**Windows CMD**",
+              "```cmd",
+              f"certutil -hashfile TiebaPrime-{ver}-win-x64-Setup.exe SHA256",
+              "```",
+              "",
+              "**macOS**",
+              "```bash",
+              f"shasum -a 256 TiebaPrime-{ver}-macos-arm64.dmg",
+              "```",
+              "",
+              "**Linux**",
+              "```bash",
+              f"grep \"TiebaPrime-{ver}-linux-x64.AppImage\" SHA256SUMS.txt | sha256sum -c -",
+              "```",
+              "",
+              "## 隐私与安全边界",
+              "",
+              "- 凭据与会话数据保存在本机或你自托管的服务器中，请勿将 `BDUSS`、`STOKEN`、API Key 或签名密钥提交到公开仓库。",
+              "- AI 助手触发的所有吧务写操作（删帖、封禁、批量封禁、循环封禁等）均强制经过人工确认卡，不会在无人确认时自动执行。",
+              "- 详细测试覆盖范围与边界见 [docs/TEST_METHODOLOGY.md](https://github.com/"
+              f"{repo}/blob/{tag}/docs/TEST_METHODOLOGY.md)。",
+          ])
+
+          Path("release-notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Attest SLSA build provenance for release assets
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release-assets/*
+
+      - name: Create or update draft release (never overwrite published)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          IS_DRAFT="$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq '.isDraft' 2>/dev/null || echo "missing")"
+          if [ "$IS_DRAFT" = "false" ]; then
+            echo "::error::Release $TAG is already published! Cut a new version tag instead of overwriting an immutable published release."
+            exit 1
+          fi
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+          if [ "$IS_DRAFT" = "missing" ]; then
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --draft \
+              "${PRERELEASE_FLAG[@]}" \
+              --title "Tieba Prime $TAG" \
+              --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+          EDIT_FLAGS=(--notes-file release-notes.md)
+          if [[ "$TAG" == *-* ]]; then
+            EDIT_FLAGS+=(--prerelease=true)
+          else
+            EDIT_FLAGS+=(--prerelease=false)
+          fi
+          gh release edit "$TAG" --repo "${{ github.repository }}" "${EDIT_FLAGS[@]}" --draft
+          echo "  [OK] Draft release $TAG updated. Review artifacts and publish manually to promote Docker :latest."

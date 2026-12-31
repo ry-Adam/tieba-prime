@@ -1,0 +1,157 @@
+<!--
+  将以下权限与组件片段合并到 `cargo tauri android init` 生成的
+  `apps/mobile/src-tauri/gen/android/app/src/main/AndroidManifest.xml` 中。
+-->
+
+<!-- <manifest> 根节点下 -->
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.VIBRATE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+<!-- Android 11+ 包可见性声明，用于精确探测国产 ROM 原生自启动管理页 -->
+<queries>
+    <package android:name="com.miui.securitycenter" />
+    <package android:name="com.huawei.systemmanager" />
+    <package android:name="com.hihonor.systemmanager" />
+    <package android:name="com.coloros.safecenter" />
+    <package android:name="com.oplus.safecenter" />
+    <package android:name="com.oppo.safe" />
+    <package android:name="com.coloros.oppoguardelf" />
+    <package android:name="com.iqoo.secure" />
+    <package android:name="com.vivo.permissionmanager" />
+    <package android:name="com.meizu.safe" />
+    <package android:name="com.samsung.android.lool" />
+    <package android:name="com.samsung.android.sm" />
+</queries>
+
+<!--
+  <application> 节点必须包含的安全属性（由 scripts/build-android.sh 幂等注入并校验）：
+    android:allowBackup="false"
+    android:fullBackupContent="false"
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:networkSecurityConfig="@xml/network_security_config"
+-->
+
+<!-- <application> 节点下 -->
+<activity
+    android:name="com.tiebaprime.app.TiebaLoginActivity"
+    android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+    android:exported="false"
+    android:label="登录百度贴吧"
+    android:windowSoftInputMode="adjustResize" />
+
+<service
+    android:name="com.tiebaprime.app.PatrolForegroundService"
+    android:exported="false"
+    android:foregroundServiceType="specialUse"
+    android:stopWithTask="false">
+    <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="local_patrol_scheduler" />
+</service>
+
+<service
+    android:name="com.tiebaprime.app.PatrolWatchdogJobService"
+    android:exported="false"
+    android:permission="android.permission.BIND_JOB_SERVICE" />
+
+<service
+    android:name="com.tiebaprime.app.PatrolTileService"
+    android:exported="true"
+    android:icon="@mipmap/ic_launcher"
+    android:label="贴吧后台巡检"
+    android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+    <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+    </intent-filter>
+</service>
+
+<receiver
+    android:name="com.tiebaprime.app.PatrolBootReceiver"
+    android:enabled="true"
+    android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+        <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+    </intent-filter>
+</receiver>
+
+<receiver
+    android:name="com.tiebaprime.app.PatrolReviveReceiver"
+    android:enabled="true"
+    android:exported="false" />
+
+<!-- MainActivity 内追加 4 入口通用深链、系统分享与全局划词路由（保持 launchMode="singleTask"） -->
+
+<!-- Entry 1a: 贴吧专用域名（http/https 全路径，覆盖 /p/ /f /home/main /mo/q/ /hottopic/ /n/ /s/ 等） -->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="http" />
+    <data android:scheme="https" />
+    <data android:host="tieba.baidu.com" />
+    <data android:host="c.tieba.baidu.com" />
+    <data android:host="tiebac.baidu.com" />
+    <data android:host="m.tieba.com" />
+    <data android:host="tieba.baidu.com.cn" />
+</intent-filter>
+
+<!-- Entry 1b: 百度 WAP 共享域名（限定贴吧路径前缀，避免劫持非贴吧网页） -->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="http" />
+    <data android:scheme="https" />
+    <data android:host="wapp.baidu.com" />
+    <data android:pathPrefix="/mo/q/" />
+    <data android:pathPrefix="/f" />
+    <data android:pathPrefix="/p/" />
+    <data android:pathPrefix="/home/main" />
+</intent-filter>
+
+<!-- Entry 1c: 百度跳转与安全校验域名（限定贴吧与校验路径前缀） -->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="http" />
+    <data android:scheme="https" />
+    <data android:host="jump2.bdimg.com" />
+    <data android:host="jump.bdimg.com" />
+    <data android:pathPrefix="/safecheck/" />
+    <data android:pathPrefix="/p/" />
+    <data android:pathPrefix="/f" />
+</intent-filter>
+
+<!-- Entry 2: 官方贴吧协议与自定义 Scheme（含既有 tiebaprime://open 全部路径） -->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="com.baidu.tieba" />
+    <data android:scheme="tbopen" />
+    <data android:scheme="tieba" />
+    <data android:scheme="tiebaprime" />
+</intent-filter>
+
+<!-- Entry 3: 系统分享面板（QQ / 微信 / B站 / 浏览器分享链接或口令文本） -->
+<intent-filter>
+    <action android:name="android.intent.action.SEND" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <data android:mimeType="text/plain" />
+</intent-filter>
+
+<!-- Entry 4: 全局划词选中文本菜单（独立 label，保持桌面图标名为「贴吧 Prime」） -->
+<intent-filter android:label="@string/tieba_prime_process_text_label">
+    <action android:name="android.intent.action.PROCESS_TEXT" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <data android:mimeType="text/plain" />
+</intent-filter>

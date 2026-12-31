@@ -1,0 +1,48 @@
+services:
+  tieba-prime:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: tieba-prime
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    ports:
+      - "${TIEBA_PRIME_BIND_ADDR:-127.0.0.1}:${TIEBA_PRIME_PORT:-18765}:18765"
+    environment:
+      TIEBA_PRIME_HOST: "0.0.0.0"
+      TIEBA_PRIME_PORT: "18765"
+      TIEBA_PRIME_MODE: "cloud_server"
+      TIEBA_PRIME_WEB_DIR: "/app/web"
+      TIEBA_PRIME_DATABASE_URL: "${TIEBA_PRIME_DATABASE_URL:-sqlite:///data/tieba_prime.db?mode=rwc}"
+      TIEBA_PRIME_ADMIN_PASSWORD: "${TIEBA_PRIME_ADMIN_PASSWORD:?请在 .env 或环境变量中设置非空的 TIEBA_PRIME_ADMIN_PASSWORD}"
+      TIEBA_PRIME_MASTER_KEY: "${TIEBA_PRIME_MASTER_KEY:?请在 .env 或环境变量中设置高强度 TIEBA_PRIME_MASTER_KEY（至少 12 位，建议 32 位随机字符串）}"
+      TIEBA_PRIME_ALLOWED_ORIGINS: "${TIEBA_PRIME_ALLOWED_ORIGINS:-}"
+      TIEBA_PRIME_FIXTURE_MODE: "${TIEBA_PRIME_FIXTURE_MODE:-false}"
+      RUST_LOG: "${RUST_LOG:-info}"
+    volumes:
+      - tieba_prime_data:/data
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: tieba-prime-postgres
+    profiles: ["postgres"]
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-tieba_prime}"
+      POSTGRES_USER: "${POSTGRES_USER:-tieba_prime}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?使用 postgres profile 时请设置 POSTGRES_PASSWORD}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-tieba_prime}\" -d \"$${POSTGRES_DB:-tieba_prime}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - tieba_prime_pgdata:/var/lib/postgresql/data
+
+volumes:
+  tieba_prime_data:
+  tieba_prime_pgdata:

@@ -1,0 +1,56 @@
+[package]
+name = "tieba-prime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "tieba_prime"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tieba-prime"
+path = "src/main.rs"
+
+[features]
+default = []
+embed-web = []
+
+[dependencies]
+tieba-prime-domain.workspace = true
+tieba-prime-tieba.workspace = true
+tieba-prime-engine.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+sqlx.workspace = true
+rust-embed.workspace = true
+mime_guess.workspace = true
+futures-util.workspace = true
+tokio-stream.workspace = true
+reqwest.workspace = true
+encoding_rs.workspace = true
+aes-gcm.workspace = true
+base64.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+async-trait.workspace = true
+crc32fast = "1"
+
+[dev-dependencies]
+reqwest.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

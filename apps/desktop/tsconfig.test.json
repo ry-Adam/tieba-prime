@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist-test",
+    "sourceMap": false
+  },
+  "include": [
+    "src/shared/**/*.ts",
+    "src/main/core-process.ts",
+    "src/main/viewport-coordinator.ts",
+    "src/main/browser-tabs.ts",
+    "src/main/browser-tabs.test.ts",
+    "src/main/os-scheduler.ts",
+    "src/main/window-config.ts",
+    "src/main/tray-menu.ts",
+    "src/main/prefs.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist", "dist-test", "release"]
+}

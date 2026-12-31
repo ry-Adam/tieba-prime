@@ -1,0 +1,50 @@
+# 独立 crate，不加入根 workspace，避免桌面/云端 CI 在无 Android NDK 时受影响
+[workspace]
+
+[package]
+name = "tieba-prime-mobile"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/ry-Adam/tieba-prime"
+homepage = "https://github.com/ry-Adam/tieba-prime"
+description = "贴吧 Prime Android 移动端壳（Tauri 2 内嵌 Rust 核心，纯 rustls）"
+
+[lib]
+name = "tieba_prime_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+# 在桌面 Linux/macOS/Windows 本地调试完整 Tauri 窗口时显式启用（Linux 需安装 libgtk-3-dev 与 libwebkit2gtk-4.1-dev）
+tauri-runtime = ["dep:tauri"]
+
+[dependencies]
+tieba-prime-domain = { path = "../../../crates/domain" }
+tieba-prime = { path = "../../../crates/server" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+tauri = { version = "2", default-features = false, features = ["wry", "dynamic-acl", "rustls-tls"], optional = true }
+
+# Android / iOS 目标默认启用 Tauri 2 移动运行时（纯 rustls，零 OpenSSL）
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri = { version = "2", default-features = false, features = ["wry", "dynamic-acl", "rustls-tls"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
+opt-level = "s"
