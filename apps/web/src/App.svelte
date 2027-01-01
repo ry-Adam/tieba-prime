@@ -142,6 +142,26 @@
     const coarseMq =
       typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
     syncAll();
+    // 从后台回到前台时主动同步视口并触发一次重绘，避免部分 Android WebView 恢复后停在上一次画面/白屏
+    let resumeRaf = 0;
+    const onResumeVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      syncAll();
+      if (resumeRaf) cancelAnimationFrame(resumeRaf);
+      resumeRaf = requestAnimationFrame(() => {
+        resumeRaf = 0;
+        syncAll();
+        const root = document.getElementById('app');
+        if (root) {
+          root.style.transform = 'translateZ(0)';
+          void root.offsetHeight;
+          requestAnimationFrame(() => {
+            root.style.transform = '';
+          });
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', onResumeVisible);
     document.addEventListener('focusin', syncAll, true);
     document.addEventListener('focusout', onBlur, true);
     window.addEventListener('resize', syncAll);
@@ -150,6 +170,8 @@
     coarseMq?.addEventListener?.('change', syncAll);
     return () => {
       stopFocusScroll();
+      if (resumeRaf) cancelAnimationFrame(resumeRaf);
+      document.removeEventListener('visibilitychange', onResumeVisible);
       document.removeEventListener('focusin', syncAll, true);
       document.removeEventListener('focusout', onBlur, true);
       window.removeEventListener('resize', syncAll);

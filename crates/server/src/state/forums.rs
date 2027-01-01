@@ -402,6 +402,9 @@ impl AppState {
                     .lock()
                     .await
                     .insert((acc.account.id.clone(), fid), now + Duration::hours(24));
+            } else {
+                // 刚发现新的管辖贴吧时立刻失效资料卡缓存，避免 AI 工具和个人中心短时间内仍读到空的管辖列表
+                self.user_card_cache.clear();
             }
         }
     }
@@ -596,6 +599,7 @@ impl AppState {
                         .lock()
                         .await
                         .remove(&(acc.account.id.clone(), fid));
+                    self.user_card_cache.clear();
                 }
                 Ok(Some(_)) => {
                     // 非管辖吧写入 24h 冷却，避免每次后台同步重复探测全部 175 吧

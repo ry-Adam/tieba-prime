@@ -76,6 +76,7 @@ class AssistantStore {
   /** 用户同意过让助手看的网页，换了网址要重新问 */
   #webAllowed = new Set<string>();
   #turn = 0;
+  #pendingUserId: string | null = null;
   #memoryLoadSeq = 0;
   #streamAbort: AbortController | null = null;
 
@@ -152,8 +153,7 @@ class AssistantStore {
   startOver(): void {
     this.#clear();
     this.sessionId = null;
-    assistantRp.resetDraft();
-    void assistantRp.loadSessionState(null);
+    assistantRp.preserveSelectionForNewSession();
     saveScopedPref(this.#scope, SESSION_KEY, null);
   }
 
@@ -228,10 +228,11 @@ class AssistantStore {
     const message = trimmed || '请帮我看看这些图片';
     const attachments = images.slice(0, 4);
     this.#last = { message, material, images: attachments };
+    const userMsgId = newId();
     this.messages = [
       ...this.messages,
       {
-        id: newId(),
+        id: userMsgId,
         session_id: this.sessionId ?? '',
         role: 'user',
         content: message,
@@ -243,6 +244,7 @@ class AssistantStore {
         created_at: new Date().toISOString(),
       },
     ];
+    this.#pendingUserId = userMsgId;
     await this.#request();
   }
 
@@ -402,6 +404,16 @@ class AssistantStore {
                 this.sessionId = sid;
                 this.#loadedFor = sid;
                 saveScopedPref(this.#scope, SESSION_KEY, sid);
+              }
+              const pendingUid = this.#pendingUserId;
+              this.#pendingUserId = null;
+              if (pendingUid && ev.user_message_id) {
+                const serverUid = ev.user_message_id;
+                this.messages = this.messages.map((m) =>
+                  m.id === pendingUid
+                    ? { ...m, id: serverUid, session_id: sid ?? m.session_id }
+                    : m,
+                );
               }
               if (ev.message) {
                 if (placeholderId) {

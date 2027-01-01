@@ -9,6 +9,8 @@ use crate::llm::ASSISTANT_MAX_IMAGES;
 pub fn tool_label_zh(tool_name: &str) -> Option<&'static str> {
     match tool_name {
         // BrowseRead (基础)
+        "web_search" => Some("联网搜索"),
+        "fetch_web_page" => Some("读取网页内容"),
         "search_threads" => Some("搜索贴吧帖子"),
         "get_forum_threads" => Some("读取本吧帖子列表"),
         "harvest_forum_candidates" => Some("批量采集贴吧活跃候选用户"),

@@ -5,4 +5,4 @@ import type { TriggeredLoreRef } from "./TriggeredLoreRef";
 /**
  * Prompt 组装实时透视结果
  */
-export type RpPromptPreview = { messages: Array<RpPromptPreviewMessage>, total_estimated_tokens: number, triggered_lore: Array<TriggeredLoreRef>, active_character_name: string | null, active_preset_name: string | null, tieba_tools_enabled: boolean, tieba_context_enabled: boolean, rp_builder_enabled: boolean, };
+export type RpPromptPreview = { messages: Array<RpPromptPreviewMessage>, total_estimated_tokens: number, triggered_lore: Array<TriggeredLoreRef>, active_character_name: string | null, active_preset_name: string | null, tieba_tools_enabled: boolean, tieba_context_enabled: boolean, rp_builder_enabled: boolean, web_search_enabled: boolean, };

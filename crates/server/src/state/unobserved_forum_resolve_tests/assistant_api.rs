@@ -11,7 +11,9 @@ async fn wave10h_tool_catalog_and_executor_dispatch_100_percent_aligned() {
     .unwrap();
     let executor = ServerAssistantExecutor::new(state);
     let catalog = tieba_prime_engine::tool_catalog();
-    assert_eq!(catalog.len(), 111);
+    assert_eq!(catalog.len(), 113);
+    assert!(catalog.iter().any(|spec| spec.name == "web_search"));
+    assert!(catalog.iter().any(|spec| spec.name == "fetch_web_page"));
 
     for spec in &catalog {
         let res = executor.execute(&spec.name, json!({})).await;

@@ -8,6 +8,7 @@ export function resolveThinkingDisplay(
   if (globalPolicy === 'always_collapse') return 'collapsed';
 
   const display = activePreset?.thinking_display;
+  if (display === 'hide') return 'hidden';
   if (display === 'hidden' || display === 'collapsed' || display === 'expanded') return display;
 
   return !activePreset || activePreset.id === 'builtin-default' || activePreset.id === 'builtin-tieba-pal'

@@ -624,6 +624,32 @@ pub async fn get_me_profile(
     if acc.account.is_svip {
         card.is_svip = true;
     }
+    // `build_user_card_lite` 为追求速度跳过逐吧远程核查，但本地 SQLite 已经存有当前账号已核实
+    // 的管辖贴吧（吧主/小吧主）；直接低开销补回，避免「我的资料」和 AI 工具误报管辖贴吧为空。
+    if card.managed_forum_statuses.is_empty()
+        && let Ok(forums) = state.store.list_forums().await
+    {
+        card.managed_forum_statuses = forums
+            .into_iter()
+            .filter(|f| {
+                f.bawu_role != tieba_prime_domain::BawuRole::None
+                    && (f.managed_by_account_id.as_deref() == Some(acc.account.id.as_str())
+                        || f.managed_by_account_id.is_none())
+            })
+            .map(|f| tieba_prime_domain::UserForumStatus {
+                fid: f.fid,
+                fname: f.fname,
+                bawu_account_id: acc.account.id.clone(),
+                bawu_role: f.bawu_role,
+                max_block_days: acc.account.max_block_days,
+                is_target_bawu: true,
+                is_blocked: false,
+                block_days_left: None,
+                loop_ban_task_id: None,
+                is_whitelisted: false,
+            })
+            .collect();
+    }
     ok_json(Some(card))
 }
 

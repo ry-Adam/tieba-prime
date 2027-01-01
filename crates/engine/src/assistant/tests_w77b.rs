@@ -115,6 +115,7 @@ fn w77b_rp_builder_presets_and_tool_gating() {
         authors_note_role: LoreRole::System,
         tieba_context_text: None,
         tieba_tools_guidance: None,
+        web_search_guidance: None,
         vars: &vars,
         now: None,
         extra_system_blocks: &[],
@@ -131,18 +132,25 @@ fn w77b_rp_builder_presets_and_tool_gating() {
     );
     assert!(RP_BUILDER_METHODOLOGY.chars().count() >= 1000);
 
-    // Non-builder tool list excludes the 4 rp_* tools
+    // Non-builder tool list excludes the 4 rp_* tools; webSearch switch controls web_search/fetch_web_page
     let global = AssistantPermissions::default();
-    let default_tools = AssistantOrchestrator::enabled_tools_scoped(&global, true, false);
+    let default_tools = AssistantOrchestrator::enabled_tools_scoped(&global, true, false, false);
     for name in AssistantOrchestrator::RP_BUILDER_TOOL_NAMES {
         assert!(!default_tools.iter().any(|t| t.name == *name));
     }
+    for name in AssistantOrchestrator::WEB_SEARCH_TOOL_NAMES {
+        assert!(!default_tools.iter().any(|t| t.name == *name));
+    }
+    let with_web_tools = AssistantOrchestrator::enabled_tools_scoped(&global, true, false, true);
+    for name in AssistantOrchestrator::WEB_SEARCH_TOOL_NAMES {
+        assert!(with_web_tools.iter().any(|t| t.name == *name));
+    }
 
-    // Workshop tool list includes ONLY rp_* tools (tiebaTools off!) and clamps permissions
+    // Workshop tool list includes ONLY rp_* tools (tiebaTools & webSearch off!) and clamps permissions
     let eff = effective_assistant_permissions(&global, workshop.permissions.as_ref());
     assert_eq!(eff.moderation_write, PermissionPolicy::Disabled);
     assert_eq!(eff.loop_ban_write, PermissionPolicy::Disabled);
-    let workshop_tools = AssistantOrchestrator::enabled_tools_scoped(&eff, false, true);
+    let workshop_tools = AssistantOrchestrator::enabled_tools_scoped(&eff, false, true, false);
     assert_eq!(workshop_tools.len(), 4);
     for name in AssistantOrchestrator::RP_BUILDER_TOOL_NAMES {
         assert!(workshop_tools.iter().any(|t| t.name == *name));
@@ -159,7 +167,7 @@ fn w77b_rp_builder_presets_and_tool_gating() {
             ..Default::default()
         }),
     );
-    let locked_tools = AssistantOrchestrator::enabled_tools_scoped(&locked, false, true);
+    let locked_tools = AssistantOrchestrator::enabled_tools_scoped(&locked, false, true, false);
     assert!(locked_tools.iter().any(|t| t.name == "rp_list_assets"));
     assert!(!locked_tools.iter().any(|t| t.name == "rp_save_character"));
     assert!(!locked_tools.iter().any(|t| t.name == "rp_save_lore_entry"));
@@ -1143,6 +1151,7 @@ fn check_real_preset(path: &std::path::Path) -> (usize, usize, bool, (usize, usi
         authors_note_role: LoreRole::System,
         tieba_context_text: None,
         tieba_tools_guidance: None,
+        web_search_guidance: None,
         vars: &BTreeMap::new(),
         now: None,
         extra_system_blocks: &[],

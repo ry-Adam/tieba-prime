@@ -53,6 +53,7 @@ test('预设默认值区分贴吧助手与 RP，全局覆盖三种预设显示�
   assert.equal(resolveThinkingDisplay(null, { id: 'builtin-tieba-pal' }), 'collapsed');
   assert.equal(resolveThinkingDisplay(undefined, { id: 'builtin-kurisu', thinking_display: null }), 'hidden');
   assert.equal(resolveThinkingDisplay('follow_preset', { id: 'custom-rp' }), 'hidden');
+  assert.equal(resolveThinkingDisplay('follow_preset', { id: 'custom-rp', thinking_display: 'hide' }), 'hidden');
   assert.equal(resolveThinkingDisplay('unknown', { id: 'custom-rp', thinking_display: 'unknown' }), 'hidden');
   for (const display of ['hidden', 'collapsed', 'expanded']) {
     const preset = { id: 'custom-rp', thinking_display: display };

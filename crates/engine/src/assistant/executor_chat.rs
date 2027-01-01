@@ -123,6 +123,8 @@ impl AssistantOrchestrator {
             tieba_tools_enabled,
             tieba_context_enabled,
             rp_builder_enabled,
+            web_search_enabled,
+            rp_post_tool_cue,
             rp_lore_timers,
             rp_turn,
         ) = if let Some(rp) = rp_bundle {
@@ -130,6 +132,11 @@ impl AssistantOrchestrator {
                 tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "tiebaTools");
             let tieba_ctx_on =
                 tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "tiebaContext");
+            let web_search_on =
+                tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "webSearch");
+            let rp_active = rp.character.as_ref().is_some_and(|c| {
+                c.id != tieba_prime_domain::DEFAULT_ASSISTANT_CHARACTER_ID
+            }) || rp.preset.id != tieba_prime_domain::DEFAULT_ASSISTANT_PRESET_ID;
 
             let tieba_ctx_text = if tieba_ctx_on {
                 req.context
@@ -148,25 +155,44 @@ impl AssistantOrchestrator {
             };
 
             let tieba_tools_guidance = if tieba_tools_on {
-                let mut g_parts = Vec::new();
-                if let Some(cap) = dynamic_capability_summary
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    g_parts.push(cap.trim().to_string());
+                if rp_active {
+                    // RP 角色卡模式：严禁灌入通用 AI 助手能力索引与客服执行剧本，仅保留精简事实与口吻保真边界
+                    Some(crate::assistant::RP_TIEBA_TOOLS_GUIDANCE.to_string())
+                } else {
+                    let mut g_parts = Vec::new();
+                    if let Some(cap) = dynamic_capability_summary
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                    {
+                        g_parts.push(cap.trim().to_string());
+                    }
+                    if let Some(pb) = playbook_guidance
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                    {
+                        g_parts.push(pb.trim().to_string());
+                    }
+                    (!g_parts.is_empty()).then(|| g_parts.join("\n\n"))
                 }
-                if let Some(pb) = playbook_guidance
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    g_parts.push(pb.trim().to_string());
-                }
-                (!g_parts.is_empty()).then(|| g_parts.join("\n\n"))
+            } else {
+                None
+            };
+            let web_search_guidance = if web_search_on {
+                Some(
+                    if rp_active {
+                        crate::assistant::RP_WEB_SEARCH_GUIDANCE
+                    } else {
+                        crate::assistant::WEB_SEARCH_GUIDANCE
+                    }
+                    .to_string(),
+                )
             } else {
                 None
             };
 
-            let extra_blocks = build_rp_extra_system_blocks(memory_context, tieba_tools_on);
+            // RP 角色卡模式不注入通用助手远程工具规则块，防止把角色声口冲回普通 AI 客服
+            let extra_blocks =
+                build_rp_extra_system_blocks(memory_context, tieba_tools_on && !rp_active);
             let mut chat_pairs: Vec<(String, String)> = history
                 .iter()
                 .map(|m| (m.role.clone(), m.content.clone()))
@@ -186,9 +212,6 @@ impl AssistantOrchestrator {
                 .max()
                 .unwrap_or(ASSISTANT_KNOWLEDGE_TOKEN_BUDGET as u32);
             let recursive_scanning = rp.lore_pack_metas.iter().any(|m| m.recursive_scanning);
-            let rp_active = rp.character.as_ref().is_some_and(|c| {
-                c.id != tieba_prime_domain::DEFAULT_ASSISTANT_CHARACTER_ID
-            }) || rp.preset.id != tieba_prime_domain::DEFAULT_ASSISTANT_PRESET_ID;
 
             let current_turn = rp.session_rp.turn_count.saturating_add(1);
             let assemble = |lore_rerank: Option<&[LoreRerankPick]>| {
@@ -211,6 +234,7 @@ impl AssistantOrchestrator {
                     extra_system_blocks: &extra_blocks,
                     tieba_context_text: tieba_ctx_text.as_deref(),
                     tieba_tools_guidance: tieba_tools_guidance.as_deref(),
+                    web_search_guidance: web_search_guidance.as_deref(),
                     now: None,
                     current_turn,
                     lore_timers: &rp.session_rp.lore_timers,
@@ -218,8 +242,15 @@ impl AssistantOrchestrator {
                 })
             };
             let mut assembled = assemble(None);
-            let eff_provider = effective_chat_provider(provider)
-                .with_sampling_overrides(Some(rp.preset.sampling.clone()));
+            let mut sampling = rp.preset.sampling.clone();
+            let base_provider = effective_chat_provider(provider);
+            // 防止预设中较小的 max_tokens（如 1400）压低有效输出保底导致思考模型或长回复被半截截断
+            if let Some(mt) = sampling.max_tokens
+                && mt < base_provider.provider.max_tokens
+            {
+                sampling.max_tokens = Some(base_provider.provider.max_tokens);
+            }
+            let eff_provider = base_provider.with_sampling_overrides(Some(sampling));
             // Layer 5: HybridLlm 轻量精排（寒暄/短句零额外 LLM 调用；超时/异常/非法 JSON 保留本地 BM25）
             if rp
                 .lore_pack_metas
@@ -253,28 +284,46 @@ impl AssistantOrchestrator {
                 }
             }
             let mut msgs = assembled.messages;
-            if !user_image_parts.is_empty() {
-                let latest_user_text = chat_pairs
-                    .iter()
-                    .rev()
-                    .find(|(r, _)| r == "user")
-                    .map(|(_, c)| c.as_str());
-                let target_idx = latest_user_text
-                    .and_then(|txt| {
-                        msgs.iter()
-                            .rposition(|m| m.role == "user" && m.content == txt)
-                    })
-                    .or_else(|| msgs.iter().rposition(|m| m.role == "user"));
-                if let Some(idx) = target_idx {
-                    msgs[idx].images = user_image_parts;
-                }
+            let latest_user_text = chat_pairs
+                .iter()
+                .rev()
+                .find(|(r, _)| r == "user")
+                .map(|(_, c)| c.as_str());
+            let target_user_idx = latest_user_text
+                .and_then(|txt| {
+                    msgs.iter()
+                        .rposition(|m| m.role == "user" && m.content == txt)
+                })
+                .or_else(|| msgs.iter().rposition(|m| m.role == "user"));
+            // 抓取位于真实用户发言之后的预设近场校准（如 kurisu-director-cue），供工具调用返回后二次锚定角色纯对话声口
+            let post_tool_cue = if rp_active {
+                let trailing_preset_cue = target_user_idx.and_then(|uidx| {
+                    msgs.iter()
+                        .skip(uidx + 1)
+                        .rev()
+                        .find(|m| m.role == "user" && !m.content.trim().is_empty())
+                        .map(|m| m.content.trim().to_string())
+                });
+                let base = "[工具结果已返回，仅供当前角色自然消化]\n请立刻直接以当前角色亲口说话的纯语言口吻回应用户刚才的问题：只讲对方真正在意的关键信息，严禁输出 Markdown 表格、键值对资料卡、分点总结或客服结尾反问（如“需要我再查一下吗”），也不要主动复述工具返回里的内部权限备注或空状态字段。";
+                Some(match trailing_preset_cue {
+                    Some(cue) => format!("{base}\n{cue}"),
+                    None => base.to_string(),
+                })
+            } else {
+                None
+            };
+            if !user_image_parts.is_empty()
+                && let Some(idx) = target_user_idx
+            {
+                msgs[idx].images = user_image_parts;
             }
             let trig = assembled.triggered_lore;
-            // 按预设开关（tiebaTools / rpBuilder）与钳制后的有效权限暴露工具表
+            // 按预设开关（tiebaTools / rpBuilder / webSearch）与钳制后的有效权限暴露工具表
             let tool_list = Self::enabled_tools_scoped(
                 &initial_perms,
                 assembled.tieba_tools_enabled,
                 assembled.rp_builder_enabled,
+                assembled.web_search_enabled,
             );
             (
                 msgs,
@@ -285,6 +334,8 @@ impl AssistantOrchestrator {
                 assembled.tieba_tools_enabled,
                 assembled.tieba_context_enabled,
                 assembled.rp_builder_enabled,
+                assembled.web_search_enabled,
+                post_tool_cue,
                 assembled.updated_lore_timers,
                 current_turn,
             )
@@ -336,6 +387,8 @@ impl AssistantOrchestrator {
                 true,
                 true,
                 false,
+                true,
+                None,
                 HashMap::new(),
                 0,
             )
@@ -362,19 +415,33 @@ impl AssistantOrchestrator {
                 cumulative_tool_output_chars,
             ) {
                 budget_stop_notice = Some(notice.to_string());
-                needs_final_synthesis = false;
+                // 若已收集到工具结果且未到墙钟硬超时，切入最终无工具汇总轮正常回复，不再直接截断丢弃前序结果
+                needs_final_synthesis =
+                    !tool_steps.is_empty() && chat_started.elapsed() < MAX_CHAT_WALL_CLOCK;
                 break 'chat_loop;
             }
             let remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
+            // RP 角色在工具结果返回后的续写轮次，临时附加近场口吻锚定（不写入历史、不落库），防止原始 JSON 把模型拉回客服表格
+            let post_tool_ephemeral = if let Some(cue) = rp_post_tool_cue.as_deref()
+                && messages.last().is_some_and(|m| m.role == "tool")
+            {
+                let mut cloned = messages.clone();
+                cloned.push(LlmMessage::user(cue.to_string()));
+                Some(cloned)
+            } else {
+                None
+            };
+            let request_messages: &[LlmMessage] =
+                post_tool_ephemeral.as_deref().unwrap_or(&messages);
             let resp = match tokio::time::timeout(
                 remaining,
-                call_llm_round(llm, &effective_provider, &messages, &tools, stream_tx),
+                call_llm_round(llm, &effective_provider, request_messages, &tools, stream_tx),
             )
             .await
             {
                 Err(_) => {
                     budget_stop_notice = Some(
-                        "本次对话处理时间已达上限（180 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
+                        "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
                             .to_string(),
                     );
                     needs_final_synthesis = false;
@@ -397,7 +464,7 @@ impl AssistantOrchestrator {
                     {
                         Err(_) => {
                             budget_stop_notice = Some(
-                                "本次对话处理时间已达上限（180 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
+                                "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
                                     .to_string(),
                             );
                             needs_final_synthesis = false;
@@ -427,7 +494,21 @@ impl AssistantOrchestrator {
                     return Err(err);
                 }
             };
-            cumulative_tokens = cumulative_tokens.saturating_add(resp.usage.total_tokens);
+            // 统计多轮有效消耗：多轮工具复用大世界书/历史前缀命中的 Prompt Cache 按 1/4 折算，
+            // 避免大角色卡调 4-5 步工具就被误判为超出累计 Token 上限而中途截断。
+            let round_effective_tokens =
+                if resp.usage.prompt_tokens > 0 || resp.usage.completion_tokens > 0 {
+                    let non_cached_prompt = resp
+                        .usage
+                        .prompt_tokens
+                        .saturating_sub(resp.usage.cached_input_tokens);
+                    non_cached_prompt
+                        .saturating_add(resp.usage.cached_input_tokens / 4)
+                        .saturating_add(resp.usage.completion_tokens)
+                } else {
+                    resp.usage.total_tokens
+                };
+            cumulative_tokens = cumulative_tokens.saturating_add(round_effective_tokens);
             if !resp.tool_calls.is_empty()
                 && let Some(notice) = check_chat_loop_budget(
                     chat_started.elapsed(),
@@ -437,24 +518,57 @@ impl AssistantOrchestrator {
             {
                 if !resp.content.trim().is_empty() {
                     final_content = resp.content;
+                    needs_final_synthesis = false;
+                } else {
+                    needs_final_synthesis =
+                        !tool_steps.is_empty() && chat_started.elapsed() < MAX_CHAT_WALL_CLOCK;
                 }
                 budget_stop_notice = Some(notice.to_string());
-                needs_final_synthesis = false;
                 break 'chat_loop;
             }
+            let mut resp = resp;
             if let Some(t) = resp.thinking.as_ref().filter(|s| !s.trim().is_empty()) {
                 thinking_parts.push(t.clone());
             }
 
+            // 拦截并清理 DeepSeek DSML / XML 工具调用泄漏：
+            // - 原生 tool_calls 为空且解析出指向已启用工具的合法调用时，恢复为标准 tool_calls 正常执行；
+            // - 无论是否恢复，均从正文剥离泄漏标签，绝不展示原始 `<[DSML] calls>`。
+            let dsml_parsed = super::dsml_filter::extract_and_strip_leaked_tool_markup(
+                &resp.content,
+                &tools,
+            );
+            if dsml_parsed.had_leaked_markup {
+                tracing::warn!(
+                    recovered = dsml_parsed.recovered_calls.len(),
+                    cleaned_len = dsml_parsed.cleaned_text.len(),
+                    "intercepted leaked DSML/XML tool markup in assistant content"
+                );
+                resp.content = dsml_parsed.cleaned_text;
+                if resp.tool_calls.is_empty() && !dsml_parsed.recovered_calls.is_empty() {
+                    resp.tool_calls = dsml_parsed.recovered_calls;
+                }
+            }
+
             if resp.tool_calls.is_empty() {
                 if resp.content.trim().is_empty()
-                    && tool_steps.is_empty()
+                    && (tool_steps.is_empty() || dsml_parsed.had_leaked_markup)
                     && !did_empty_first_round_nudge
                 {
                     did_empty_first_round_nudge = true;
-                    messages.push(LlmMessage::user(
-                        "你刚才仅输出了思考过程，尚未调用查询工具或给出正式回答。如果该问题需要读取贴吧帖子、楼层、图片或用户资料，请立即调用对应的只读工具获取真实数据；如果已具备充分信息，请直接用清晰、结构化的中文给出完整结论，不要留空。",
-                    ));
+                    let is_rp_mode = rp_post_tool_cue.is_some();
+                    let nudge = if dsml_parsed.had_leaked_markup {
+                        if is_rp_mode {
+                            "上一轮输出了无效或未启用的内部工具标签。请绝对不要输出任何 <[DSML]> 或 XML 标签，直接以当前角色亲口说话的纯语言文本回复对方。"
+                        } else {
+                            "上一轮输出了无效或未启用的内部工具标签。请不要输出任何 <[DSML]> 或 XML 标签，直接用自然的中文回复用户。"
+                        }
+                    } else if is_rp_mode {
+                        "你刚才仅输出了思考过程，尚未调用工具或开口说话。若当前上下文有帖子/贴吧需要看，请立即调用只读工具查看真实内容；若已足够，请直接以角色亲口说话的纯语言文本回应，不要留空。"
+                    } else {
+                        "你刚才仅输出了思考过程，尚未调用查询工具或给出正式回答。如果该问题需要读取贴吧帖子、楼层、图片或用户资料，请立即调用对应的只读工具获取真实数据；如果已具备充分信息，请直接用清晰、结构化的中文给出完整结论，不要留空。"
+                    };
+                    messages.push(LlmMessage::user(nudge));
                     continue;
                 }
                 final_content = resp.content;
@@ -525,6 +639,8 @@ impl AssistantOrchestrator {
                 // 预设未开启的工具组即使被模型臆造调用也不得执行
                 let group_enabled = if Self::is_rp_builder_tool(&call.name) {
                     rp_builder_enabled
+                } else if Self::is_web_search_tool(&call.name) {
+                    web_search_enabled
                 } else {
                     tieba_tools_enabled
                 };
@@ -986,7 +1102,8 @@ impl AssistantOrchestrator {
                                     cumulative_tool_output_chars,
                                 ) {
                                     budget_stop_notice = Some(notice.to_string());
-                                    needs_final_synthesis = false;
+                                    needs_final_synthesis = !tool_steps.is_empty()
+                                        && chat_started.elapsed() < MAX_CHAT_WALL_CLOCK;
                                     break 'chat_loop;
                                 }
                             }
@@ -1053,13 +1170,17 @@ impl AssistantOrchestrator {
 
         // 若已执行工具（或达到轮次上限）但模型最后一轮未产出正文，自动追加一次禁工具的终结汇总回合
         if needs_final_synthesis && final_content.trim().is_empty() {
-            messages.push(LlmMessage::user(
-                "请停止继续调用工具，严格基于上面已经获取的工具结果，用清晰、结构化的中文 Markdown 直接向用户汇报完整分析结论与建议（切勿在正文中提及内部英文工具名）。",
-            ));
+            if let Some(cue) = rp_post_tool_cue.as_deref() {
+                messages.push(LlmMessage::user(cue));
+            } else {
+                messages.push(LlmMessage::user(
+                    "请停止继续调用工具，严格基于上面已经获取的工具结果，用清晰、结构化的中文 Markdown 直接向用户汇报完整分析结论与建议（切勿在正文中提及内部英文工具名）。",
+                ));
+            }
             let synth_remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
             let synth_resp = if synth_remaining.is_zero() {
                 budget_stop_notice = Some(
-                    "本次对话处理时间已达上限（180 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
+                    "本次对话处理时间已达上限（240 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
                         .to_string(),
                 );
                 None
@@ -1072,7 +1193,7 @@ impl AssistantOrchestrator {
                 {
                     Err(_) => {
                         budget_stop_notice = Some(
-                            "本次对话处理时间已达上限（180 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
+                            "本次对话处理时间已达上限（240 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
                                 .to_string(),
                         );
                         None
@@ -1101,8 +1222,12 @@ impl AssistantOrchestrator {
                 if !synth_thinking.trim().is_empty() {
                     thinking_parts.push(synth_thinking);
                 }
-                if !synth_content.trim().is_empty() {
-                    final_content = synth_content;
+                let stripped = super::dsml_filter::extract_and_strip_leaked_tool_markup(
+                    &synth_content,
+                    &[],
+                );
+                if !stripped.cleaned_text.trim().is_empty() {
+                    final_content = stripped.cleaned_text;
                 }
             }
         }
@@ -1115,14 +1240,19 @@ impl AssistantOrchestrator {
         } else if final_content.trim().is_empty()
             && let Some(notice) = budget_stop_notice.take()
         {
+            let full_notice = if tool_summaries.is_empty() {
+                notice
+            } else {
+                format!("{notice}\n\n{}", tool_summaries.join("\n"))
+            };
             if let Some(tx) = stream_tx {
                 let _ = tx
                     .send(AssistantStreamEvent::ContentDelta {
-                        delta: notice.clone(),
+                        delta: full_notice.clone(),
                     })
                     .await;
             }
-            final_content = notice;
+            final_content = full_notice;
         } else if final_content.trim().is_empty() && !tool_summaries.is_empty() {
             final_content = format!(
                 "已为你查询并整理了以下结果：\n{}",

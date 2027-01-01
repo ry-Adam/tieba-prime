@@ -235,6 +235,7 @@ export interface RpPromptPreview {
   tieba_tools_enabled: boolean;
   tieba_context_enabled: boolean;
   rp_builder_enabled?: boolean;
+  web_search_enabled?: boolean;
 }
 
 export interface RpCharacterImportResult {

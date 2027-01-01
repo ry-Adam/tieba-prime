@@ -59,7 +59,7 @@ impl UniversalLlmClient {
         // D5-02: 所有出站模型请求统一在此脱敏，避免 Cookie/Token/API Key 泄漏给外部模型
         let sanitized_messages = super::redact_outbound_messages(messages);
         let messages = sanitized_messages.as_slice();
-        match provider.provider.protocol {
+        let (url, mut headers, body) = match provider.provider.protocol {
             ModelProtocol::OpenAiCompat => {
                 build_openai_request_with_options(provider, messages, tools, stream, json_mode)
             }
@@ -70,7 +70,26 @@ impl UniversalLlmClient {
             ModelProtocol::Ollama => {
                 build_ollama_request_with_options(provider, messages, tools, stream, json_mode)
             }
+        };
+        if stream {
+            // 禁止 reqwest 向上游流式接口协商 gzip/brotli 压缩，避免代理或网关按压缩块缓冲整段 SSE 导致“非流式”
+            if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+                headers.push(("Accept".to_string(), "text/event-stream".to_string()));
+            }
+            if !headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("accept-encoding"))
+            {
+                headers.push(("Accept-Encoding".to_string(), "identity".to_string()));
+            }
+            if !headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("cache-control"))
+            {
+                headers.push(("Cache-Control".to_string(), "no-cache".to_string()));
+            }
         }
+        (url, headers, body)
     }
 
     pub(super)fn post_json_request_with_client(

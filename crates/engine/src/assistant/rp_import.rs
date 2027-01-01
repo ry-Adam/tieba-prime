@@ -1009,17 +1009,19 @@ fn known_marker(id: &str) -> Option<&'static str> {
         "tiebaContext" => Some("tiebaContext"),
         "tiebaTools" => Some("tiebaTools"),
         "rpBuilder" => Some("rpBuilder"),
+        "webSearch" => Some("webSearch"),
         _ => None,
     }
 }
 
-/// 预设缺少 `tiebaContext` / `tiebaTools` / `rpBuilder` marker 时追加为默认关闭步骤
+/// 预设缺少 `tiebaContext` / `tiebaTools` / `rpBuilder` / `webSearch` marker 时追加为默认关闭步骤
 fn ensure_resident_markers(steps: &mut Vec<PromptStep>) {
     let mut next_order = steps.iter().map(|s| s.order).max().unwrap_or(-10);
     for (marker, name) in [
         ("tiebaContext", "贴吧页面上下文"),
         ("tiebaTools", "贴吧工具表"),
         ("rpBuilder", "角色卡与世界书构建工坊"),
+        ("webSearch", "联网搜索"),
     ] {
         if steps.iter().any(|s| s.marker.as_deref() == Some(marker)) {
             continue;
@@ -1050,6 +1052,39 @@ pub fn import_sillytavern_preset_json(
         .map_err(|e| EngineError::InvalidInput(format!("预设 JSON 解析失败：{e}")))?;
     if !root.is_object() {
         return Err(EngineError::InvalidInput("预设 JSON 必须是对象".to_string()));
+    }
+
+    let thinking_display = root
+        .get("thinking_display")
+        .or_else(|| {
+            root.get("extensions")
+                .and_then(|e| e.get("tieba_prime"))
+                .and_then(|t| t.get("thinking_display"))
+        })
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| if s == "hide" { "hidden" } else { s }.to_string());
+
+    // 兼容直接导入贴吧 Prime 原生 RpPreset JSON（含 steps 而无 SillyTavern prompts）
+    if root.get("steps").and_then(Value::as_array).is_some()
+        && root.get("prompts").is_none()
+        && let Ok(mut native) = serde_json::from_value::<RpPreset>(root.clone())
+    {
+        native.id = format!("preset-{}", Uuid::new_v4().simple());
+        if native.name.trim().is_empty() {
+            native.name = fallback_name.to_string();
+        }
+        native.is_builtin = false;
+        if native.thinking_display.as_deref() == Some("hide") {
+            native.thinking_display = Some("hidden".to_string());
+        }
+        native.updated_at = Utc::now().timestamp();
+        return Ok(ImportedPresetBundle {
+            preset: native,
+            cleaners: Vec::new(),
+            warnings: Vec::new(),
+        });
     }
 
     let preset_id = format!("preset-{}", Uuid::new_v4().simple());
@@ -1229,7 +1264,7 @@ pub fn import_sillytavern_preset_json(
             sampling,
             cleaner_ids,
             permissions: None,
-            thinking_display: None,
+            thinking_display,
             updated_at: Utc::now().timestamp(),
         },
         cleaners,
@@ -2254,6 +2289,10 @@ pub fn export_sillytavern_preset_json(
     if !preset.sampling.stop.is_empty() {
         obj["stop"] = json!(preset.sampling.stop);
     }
+    if let Some(td) = preset.thinking_display.as_deref().filter(|s| !s.trim().is_empty()) {
+        obj["thinking_display"] = json!(td);
+        obj["extensions"]["tieba_prime"]["thinking_display"] = json!(td);
+    }
 
     serde_json::to_string_pretty(&obj).map_err(EngineError::Json)
 }
@@ -2423,7 +2462,7 @@ mod tests {
         assert_eq!(imported.preset.sampling.temperature, Some(0.9));
         assert_eq!(imported.preset.sampling.top_k, Some(40));
         assert_eq!(imported.preset.sampling.max_tokens, Some(2048));
-        assert_eq!(imported.preset.steps.len(), 6);
+        assert_eq!(imported.preset.steps.len(), 7);
         assert_eq!(imported.preset.steps[1].marker.as_deref(), Some("chatHistory"));
         let ctx_step = imported
             .preset
@@ -2439,6 +2478,13 @@ mod tests {
             .find(|s| s.marker.as_deref() == Some("tiebaTools"))
             .expect("should append tiebaTools marker");
         assert!(!tools_step.enabled);
+        let web_step = imported
+            .preset
+            .steps
+            .iter()
+            .find(|s| s.marker.as_deref() == Some("webSearch"))
+            .expect("should append webSearch marker");
+        assert!(!web_step.enabled);
         let builder_step = imported
             .preset
             .steps
@@ -2454,7 +2500,7 @@ mod tests {
         let exported = export_sillytavern_preset_json(&imported.preset, &imported.cleaners).unwrap();
         let reimported = import_sillytavern_preset_json(&exported, "默认").unwrap();
         assert_eq!(reimported.preset.name, "测试预设");
-        assert_eq!(reimported.preset.steps.len(), 6);
+        assert_eq!(reimported.preset.steps.len(), 7);
         assert_eq!(reimported.cleaners.len(), 1);
     }
 

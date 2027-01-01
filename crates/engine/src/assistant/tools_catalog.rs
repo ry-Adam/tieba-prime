@@ -22,6 +22,32 @@ pub fn tool_catalog() -> Vec<AssistantToolSpec> {
             },
             "required": ["query"]
         })),
+        spec(
+            "web_search",
+            "联网搜索公开网页与百科信息（仅当当前预设开启「联网搜索」开关时可用）。用于查询游戏台词、作品出处、历史事件、百科常识、实时新闻或贴吧站外资料。",
+            BrowseRead,
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "搜索关键词或问题（支持中英文）" },
+                    "limit": { "type": "integer", "description": "返回结果条数（默认 6，最多 10）" }
+                },
+                "required": ["query"]
+            }),
+        ),
+        spec(
+            "fetch_web_page",
+            "抓取指定公开网页的纯文本正文摘要（仅当当前预设开启「联网搜索」开关时可用）。用于在 web_search 返回链接后进一步核实具体网页内容。",
+            BrowseRead,
+            json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "要抓取的公开 http/https 网址" },
+                    "max_chars": { "type": "integer", "description": "最多返回正文字符数（默认 4000，最多 10000）" }
+                },
+                "required": ["url"]
+            }),
+        ),
         spec("get_forum_threads", "读取某个贴吧的最新或精华主题帖列表（支持传贴吧名 fname 或贴吧编号 fid）", BrowseRead, json!({
             "type": "object",
             "properties": {

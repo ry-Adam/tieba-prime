@@ -22,6 +22,7 @@ import {
   presetContextEnabled,
   presetRpBuilderEnabled,
   presetToolsEnabled,
+  presetWebSearchEnabled,
   readImportFile,
   RP_WRITE_PERMISSION_DOMAINS,
   sanitizeExportFilename,
@@ -156,6 +157,7 @@ test('label helpers: positions, secondary logic, cleaner stage, marker badges', 
   assert.equal(stepMarkerBadge('tiebaContext'), '📌 贴吧');
   assert.equal(stepMarkerBadge('rpBuilder'), '✨ 角色工坊');
   assert.equal(STEP_MARKER_META.rpBuilder.description, '角色卡与世界书创作工具');
+  assert.equal(stepMarkerBadge('webSearch'), '🌐 联网搜索');
   assert.equal(stepMarkerBadge(null), null);
 });
 
@@ -165,6 +167,14 @@ test('presetRpBuilderEnabled: defaults false when missing, respects enabled flag
   assert.equal(presetRpBuilderEnabled({ steps: [{ enabled: true, marker: 'tiebaTools' }] }), false);
   assert.equal(presetRpBuilderEnabled({ steps: [{ enabled: false, marker: 'rpBuilder' }] }), false);
   assert.equal(presetRpBuilderEnabled({ steps: [{ enabled: true, marker: 'rpBuilder' }] }), true);
+});
+
+test('presetWebSearchEnabled: defaults false when missing, respects enabled flag', () => {
+  assert.equal(presetWebSearchEnabled(null), false);
+  assert.equal(presetWebSearchEnabled({ steps: [] }), false);
+  assert.equal(presetWebSearchEnabled({ steps: [{ enabled: true, marker: 'tiebaTools' }] }), false);
+  assert.equal(presetWebSearchEnabled({ steps: [{ enabled: false, marker: 'webSearch' }] }), false);
+  assert.equal(presetWebSearchEnabled({ steps: [{ enabled: true, marker: 'webSearch' }] }), true);
 });
 
 test('permission clamping: never escalates above global policy', () => {

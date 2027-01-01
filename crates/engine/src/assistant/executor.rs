@@ -54,29 +54,44 @@ impl AssistantOrchestrator {
         "rp_delete_lore_entry",
     ];
 
+    /// 仅在预设开启 `webSearch` 步骤时注册到 LLM 工具表的联网搜索与网页正文读取工具
+    pub const WEB_SEARCH_TOOL_NAMES: &'static [&'static str] = &[
+        "web_search",
+        "fetch_web_page",
+    ];
+
     pub fn is_rp_builder_tool(name: &str) -> bool {
         Self::RP_BUILDER_TOOL_NAMES.contains(&name)
     }
 
-    /// 过滤掉已被用户禁用的能力域工具，仅向模型暴露当前允许使用的动作（非 RP 模式不暴露角色卡工坊工具）
-    pub fn enabled_tools(permissions: &AssistantPermissions) -> Vec<LlmToolDef> {
-        Self::enabled_tools_scoped(permissions, true, false)
+    pub fn is_web_search_tool(name: &str) -> bool {
+        Self::WEB_SEARCH_TOOL_NAMES.contains(&name)
     }
 
-    /// 按预设开关（`tiebaTools` / `rpBuilder`）与钳制后的有效权限过滤工具表
+    /// 过滤掉已被用户禁用的能力域工具，仅向模型暴露当前允许使用的动作（非 RP 模式默认开启贴吧与联网只读工具，不暴露角色卡工坊工具）
+    pub fn enabled_tools(permissions: &AssistantPermissions) -> Vec<LlmToolDef> {
+        Self::enabled_tools_scoped(permissions, true, false, true)
+    }
+
+    /// 按预设开关（`tiebaTools` / `rpBuilder` / `webSearch`）与钳制后的有效权限过滤工具表
     pub fn enabled_tools_scoped(
         permissions: &AssistantPermissions,
         tieba_tools_enabled: bool,
         rp_builder_enabled: bool,
+        web_search_enabled: bool,
     ) -> Vec<LlmToolDef> {
         tool_catalog()
             .into_iter()
             .filter(|t| {
-                let is_builder = Self::is_rp_builder_tool(&t.name);
-                if is_builder && !rp_builder_enabled {
-                    return false;
-                }
-                if !is_builder && !tieba_tools_enabled {
+                if Self::is_rp_builder_tool(&t.name) {
+                    if !rp_builder_enabled {
+                        return false;
+                    }
+                } else if Self::is_web_search_tool(&t.name) {
+                    if !web_search_enabled {
+                        return false;
+                    }
+                } else if !tieba_tools_enabled {
                     return false;
                 }
                 if t.name == "invoke_app_api" {

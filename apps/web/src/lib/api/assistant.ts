@@ -76,6 +76,7 @@ export type AssistantStreamEvent =
   | {
       type: 'done';
       session_id?: string | null;
+      user_message_id?: string | null;
       message?: AssistantChatMessage | null;
       deep_links?: DeepLinkCard[];
     }
@@ -131,6 +132,7 @@ export function parseSseEvent(eventName: string, rawData: string): AssistantStre
       return {
         type,
         session_id: typeof obj.session_id === 'string' ? obj.session_id : null,
+        user_message_id: typeof obj.user_message_id === 'string' ? obj.user_message_id : null,
         message:
           obj.message && typeof obj.message === 'object' && !Array.isArray(obj.message)
             ? (obj.message as AssistantChatMessage)
@@ -155,16 +157,30 @@ export async function streamAssistantSse(
   const abort = new AbortController();
   let timedOut = false;
   const cancel = () => abort.abort();
-  const timer = setTimeout(() => {
-    timedOut = true;
-    cancel();
-  }, MODEL_TIMEOUT);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const bumpTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      cancel();
+    }, MODEL_TIMEOUT);
+  };
+  const cleanup = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    owner.removeEventListener('abort', cancel);
+    signal?.removeEventListener('abort', cancel);
+  };
+  bumpTimer();
   owner.addEventListener('abort', cancel);
   signal?.addEventListener('abort', cancel);
   if (signal?.aborted) abort.abort();
 
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
+    'Cache-Control': 'no-cache',
     'Content-Type': 'application/json',
   };
   if (target.token) headers.Authorization = `Bearer ${target.token}`;
@@ -178,8 +194,7 @@ export async function streamAssistantSse(
       signal: abort.signal,
     });
   } catch {
-    clearTimeout(timer);
-    owner.removeEventListener('abort', cancel);
+    cleanup();
     if (owner.aborted) throw new ApiError('连接已经切换', 'cancelled', 0);
     throw timedOut
       ? new ApiError('等待太久没有回应，请重试', 'timeout', 0)
@@ -187,8 +202,7 @@ export async function streamAssistantSse(
   }
 
   if (response.status === 404) {
-    clearTimeout(timer);
-    owner.removeEventListener('abort', cancel);
+    cleanup();
     return 'fallback';
   }
   if (!response.ok) {
@@ -201,16 +215,14 @@ export async function streamAssistantSse(
     } catch {
       // 沿用默认文案
     }
-    clearTimeout(timer);
-    owner.removeEventListener('abort', cancel);
+    cleanup();
     if (response.status === 401) notifyUnauthorized();
     throw new ApiError(message, code, response.status);
   }
 
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('text/event-stream') || !response.body) {
-    clearTimeout(timer);
-    owner.removeEventListener('abort', cancel);
+    cleanup();
     return 'fallback';
   }
 
@@ -234,6 +246,7 @@ export async function streamAssistantSse(
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      bumpTimer();
       if (owner.aborted) throw new ApiError('连接已经切换', 'cancelled', 0);
       buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
       let sep = buffer.indexOf('\n\n');
@@ -253,9 +266,7 @@ export async function streamAssistantSse(
       ? new ApiError('等待太久没有回应，请重试', 'timeout', 0)
       : new ApiError('连接中断，请重试', 'network', 0);
   } finally {
-    clearTimeout(timer);
-    owner.removeEventListener('abort', cancel);
-    signal?.removeEventListener('abort', cancel);
+    cleanup();
   }
 }
 

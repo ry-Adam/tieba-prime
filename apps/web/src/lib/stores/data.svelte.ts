@@ -353,6 +353,32 @@ class DataStore {
     }
   }
 
+  /** 单个贴吧尚未查看的待审申诉增量（用于吧内「吧务」按钮红点；看后归零，有新申诉才重亮） */
+  unreadAppealsForForum(fid: number): number {
+    const pending =
+      this.moderationReminders?.forums.find((item) => item.fid === fid)?.pending_appeals ?? 0;
+    return Math.max(0, pending - (this.#appealBaseline[fid] ?? 0));
+  }
+
+  /** 进入某贴吧「吧务/申诉」查看后记录当前待审基线，消掉吧内与消息里的对应红点 */
+  markForumAppealsSeen(fid: number): void {
+    const pending =
+      this.moderationReminders?.forums.find((item) => item.fid === fid)?.pending_appeals ?? 0;
+    const prev = this.#appealBaseline[fid] ?? 0;
+    if (pending <= 0) {
+      if (!(fid in this.#appealBaseline)) return;
+      const next = { ...this.#appealBaseline };
+      delete next[fid];
+      this.#appealBaseline = next;
+      saveAppealBaseline(swrCache.scope, next);
+      return;
+    }
+    if (prev === pending) return;
+    const next = { ...this.#appealBaseline, [fid]: pending };
+    this.#appealBaseline = next;
+    saveAppealBaseline(swrCache.scope, next);
+  }
+
   async loadMessageSummary(opts?: { forceRefresh?: boolean; accountId?: string }): Promise<void> {
     if (!this.accounts.value.length) {
       this.resetMessages();

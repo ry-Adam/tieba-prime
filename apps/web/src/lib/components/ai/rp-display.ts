@@ -319,6 +319,15 @@ export function presetRpBuilderEnabled(preset: PresetLike | null | undefined): b
   return markers.some((s) => Boolean(s.enabled));
 }
 
+/** 判断预设是否启用了联网搜索工具（webSearch），未声明时默认关闭 */
+export function presetWebSearchEnabled(preset: PresetLike | null | undefined): boolean {
+  const steps = preset?.steps;
+  if (!Array.isArray(steps) || steps.length === 0) return false;
+  const markers = steps.filter((s) => s && s.marker === 'webSearch');
+  if (!markers.length) return false;
+  return markers.some((s) => Boolean(s.enabled));
+}
+
 export const STEP_MARKER_META: Record<
   string,
   { badge: string; shortBadge: string; description: string }
@@ -338,6 +347,11 @@ export const STEP_MARKER_META: Record<
     shortBadge: '✨ 工坊',
     description: '角色卡与世界书创作工具',
   },
+  webSearch: {
+    badge: '🌐 联网搜索',
+    shortBadge: '🌐 联网',
+    description: '开启后允许联网搜索公开网页与百科资料，关闭后彻底断开外网搜索',
+  },
 };
 
 /** 提示词步骤标记短徽章 */
@@ -349,6 +363,8 @@ export function stepMarkerBadge(marker?: string | null): string | null {
       return STEP_MARKER_META.tiebaContext.badge;
     case 'rpBuilder':
       return STEP_MARKER_META.rpBuilder.badge;
+    case 'webSearch':
+      return STEP_MARKER_META.webSearch.badge;
     case 'charDescription':
     case 'charPersonality':
     case 'scenario':

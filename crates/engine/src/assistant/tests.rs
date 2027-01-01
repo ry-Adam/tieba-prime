@@ -69,7 +69,7 @@ pub(super) fn test_provider() -> ResolvedProvider {
 #[test]
 fn tool_catalog_has_all_native_actions_without_jargon() {
     let catalog = tool_catalog();
-    assert_eq!(catalog.len(), 111);
+    assert_eq!(catalog.len(), 113);
     let mut names = std::collections::HashSet::new();
     for t in &catalog {
         assert!(

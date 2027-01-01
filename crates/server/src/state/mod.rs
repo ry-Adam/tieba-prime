@@ -47,6 +47,7 @@ mod assistant_config;
 mod assistant_exec;
 mod assistant_moderation;
 mod assistant_read;
+mod assistant_web;
 mod assistant_rp_tools;
 mod assistant_social;
 mod batch_loop_ban;

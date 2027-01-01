@@ -51,9 +51,10 @@ pub enum EngineError {
 pub use assistant::{
     AssistantOrchestrator, AssistantStreamEvent, AssistantToolExecutor, AssistantToolSpec,
     DynamicToolPolicy, ImportedCharacterBundle, ImportedPresetBundle, ImportedWorldbookBundle,
-    MAX_ST_JSON_BYTES, MAX_ST_PNG_BYTES, RP_BUILDER_METHODOLOGY, RpAssembleInput, RpAssembleOutput,
-    RpChatBundle, RpChatOutcome, RpMacroContext, ToolExecutionResult, ToolExecutionStatus,
-    TPCARD_PNG_KEYWORD, apply_mvu_update_blocks, apply_rp_cleaners, assemble_rp_messages,
+    MAX_ST_JSON_BYTES, MAX_ST_PNG_BYTES, RP_BUILDER_METHODOLOGY, RP_TIEBA_TOOLS_GUIDANCE,
+    RP_WEB_SEARCH_GUIDANCE, RpAssembleInput, RpAssembleOutput, RpChatBundle, RpChatOutcome,
+    RpMacroContext, ToolExecutionResult, ToolExecutionStatus, TPCARD_PNG_KEYWORD,
+    WEB_SEARCH_GUIDANCE, apply_mvu_update_blocks, apply_rp_cleaners, assemble_rp_messages,
     builtin_card_avatar_data_url, builtin_card_cover_png, builtin_kurisu_character,
     builtin_kurisu_lore_entries, builtin_kurisu_lore_pack_meta, builtin_rp_presets,
     classify_tool_execution, effective_policy, embed_sillytavern_chara_png, expand_rp_macros,

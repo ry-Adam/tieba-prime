@@ -126,13 +126,25 @@
         "injection_order": 100
       },
       {
+        "id": "kurisu-web-search",
+        "name": "联网搜索",
+        "role": "system",
+        "pinned_position": "before_context",
+        "content": "",
+        "enabled": true,
+        "order": 11,
+        "marker": "webSearch",
+        "injection_depth": 0,
+        "injection_order": 100
+      },
+      {
         "id": "kurisu-rp-builder",
         "name": "工坊开关｜角色卡与世界书构建工坊（默认关）",
         "role": "system",
         "pinned_position": "before_context",
         "content": "",
         "enabled": false,
-        "order": 11,
+        "order": 12,
         "marker": "rpBuilder",
         "injection_depth": 0,
         "injection_order": 100
@@ -144,7 +156,7 @@
         "pinned_position": "before_context",
         "content": "</character_archive>",
         "enabled": true,
-        "order": 12,
+        "order": 13,
         "marker": null,
         "injection_depth": 0,
         "injection_order": 100
@@ -464,13 +476,25 @@
         "injection_order": 100
       },
       {
+        "id": "webSearch",
+        "name": "联网搜索（默认关）",
+        "role": "system",
+        "pinned_position": "before_context",
+        "content": "",
+        "enabled": false,
+        "order": 17,
+        "marker": "webSearch",
+        "injection_depth": 0,
+        "injection_order": 100
+      },
+      {
         "id": "rpBuilder",
         "name": "RP 工坊构建器",
         "role": "system",
         "pinned_position": "before_context",
         "content": "",
         "enabled": false,
-        "order": 17,
+        "order": 18,
         "marker": "rpBuilder",
         "injection_depth": 0,
         "injection_order": 100

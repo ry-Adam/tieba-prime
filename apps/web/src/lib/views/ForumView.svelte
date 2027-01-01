@@ -105,6 +105,14 @@
   const pendingAppeals = $derived(
     data.moderationReminders?.forums.find((item) => item.fid === effectiveFid)?.pending_appeals ?? 0,
   );
+  const unreadAppeals = $derived(data.unreadAppealsForForum(effectiveFid));
+
+  $effect(() => {
+    if (tab.section === 'appeals' && pendingAppeals > 0) {
+      const fid = effectiveFid;
+      untrack(() => data.markForumAppealsSeen(fid));
+    }
+  });
   const showModGate = $derived(requestedModSection && !managed);
   const showColdSkeleton = $derived(
     !forum && !forumPreview && !forumSeed && !signEntry && !effectiveFname && (data.forums.loading || !data.forums.loaded),
@@ -463,8 +471,12 @@
         {forumMetaParts}
         {userLevel}
         {managed}
-        {pendingAppeals}
-        onOpenModeration={() => (tab.section = pendingAppeals > 0 ? 'appeals' : 'blocks')}
+        pendingAppeals={unreadAppeals}
+        onOpenModeration={() => {
+          const openAppeals = unreadAppeals > 0 || pendingAppeals > 0;
+          if (pendingAppeals > 0) data.markForumAppealsSeen(effectiveFid);
+          tab.section = openAppeals ? 'appeals' : 'blocks';
+        }}
         {isFollowed}
         {localFollowed}
         {followLoading}

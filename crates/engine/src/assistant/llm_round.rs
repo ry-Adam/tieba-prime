@@ -7,6 +7,7 @@ use crate::EngineError;
 use crate::llm::{LlmClient, LlmMessage, LlmResponse, LlmToolDef, ResolvedProvider};
 
 use super::AssistantStreamEvent;
+use super::dsml_filter::StreamingToolMarkupFilter;
 use super::think_filter::StreamingThinkFilter;
 
 pub(super) async fn call_llm_round(
@@ -24,6 +25,8 @@ pub(super) async fn call_llm_round(
         let mut round_tool_calls = Vec::new();
         let mut round_usage = Default::default();
         let mut think_filter = StreamingThinkFilter::default();
+        let mut dsml_filter = StreamingToolMarkupFilter::default();
+        let mut emitted_visible = false;
         while let Some(item) = stream.next().await {
             let chunk = item?;
             if let Some(dt) = chunk.delta_thinking.filter(|s| !s.is_empty()) {
@@ -41,15 +44,17 @@ pub(super) async fn call_llm_round(
                         .await;
                 }
                 if !vis.is_empty() {
-                    let vis = if round_content.is_empty() {
-                        vis.trim_start().to_string()
+                    round_content.push_str(&vis);
+                    let safe_vis = dsml_filter.push(&vis);
+                    let safe_vis = if !emitted_visible {
+                        safe_vis.trim_start().to_string()
                     } else {
-                        vis
+                        safe_vis
                     };
-                    if !vis.is_empty() {
-                        round_content.push_str(&vis);
+                    if !safe_vis.is_empty() {
+                        emitted_visible = true;
                         let _ = tx
-                            .send(AssistantStreamEvent::ContentDelta { delta: vis })
+                            .send(AssistantStreamEvent::ContentDelta { delta: safe_vis })
                             .await;
                     }
                 }
@@ -75,20 +80,33 @@ pub(super) async fn call_llm_round(
                 .await;
         }
         if !tail_vis.is_empty() {
-            let tail_vis = if round_content.is_empty() {
-                tail_vis.trim_start().to_string()
+            round_content.push_str(&tail_vis);
+            let safe_tail = dsml_filter.push(&tail_vis);
+            let safe_tail = if !emitted_visible {
+                safe_tail.trim_start().to_string()
             } else {
-                tail_vis
+                safe_tail
             };
-            if !tail_vis.is_empty() {
-                round_content.push_str(&tail_vis);
+            if !safe_tail.is_empty() {
+                emitted_visible = true;
                 let _ = tx
-                    .send(AssistantStreamEvent::ContentDelta { delta: tail_vis })
+                    .send(AssistantStreamEvent::ContentDelta { delta: safe_tail })
                     .await;
             }
         }
+        let flushed = dsml_filter.finish();
+        let flushed = if !emitted_visible {
+            flushed.trim_start().to_string()
+        } else {
+            flushed
+        };
+        if !flushed.is_empty() {
+            let _ = tx
+                .send(AssistantStreamEvent::ContentDelta { delta: flushed })
+                .await;
+        }
         Ok(LlmResponse {
-            content: round_content,
+            content: round_content.trim_start().to_string(),
             thinking: if round_thinking.is_empty() {
                 None
             } else {

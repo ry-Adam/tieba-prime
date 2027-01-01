@@ -309,6 +309,41 @@ async fn upgrade_builtin_kurisu_lore(state: &AppState) -> Result<(), ApiError> {
         }
         state.clear_decision_caches();
     }
+    // 同步升级已存库的内置预设：
+    // 1) 旧版 builtin-kurisu-preset 若缺纯对话作家流（<writer_persona>）或缺少 webSearch 开关，直接升级为最新内置版；
+    // 2) 其他已存库的内置预设（如 builtin-assistant-preset）若缺少 webSearch 开关，平滑追加对应步骤，保留用户的其他自定义。
+    for builtin in builtin_rp_presets() {
+        let Ok(Some(mut saved)) = state.store.get_rp_preset(&builtin.id).await else {
+            continue;
+        };
+        let has_web_search = saved
+            .steps
+            .iter()
+            .any(|s| s.marker.as_deref() == Some("webSearch"));
+        if builtin.id == tieba_prime_domain::BUILTIN_KURISU_PRESET_ID {
+            let has_writer_persona = saved
+                .steps
+                .iter()
+                .any(|s| s.content.contains("<writer_persona>"));
+            if !has_writer_persona || !has_web_search {
+                let mut refreshed = builtin.clone();
+                refreshed.updated_at = Utc::now().timestamp();
+                let _ = state.store.upsert_rp_preset(&refreshed).await;
+                continue;
+            }
+        }
+        if !has_web_search
+            && let Some(ws_step) = builtin
+                .steps
+                .iter()
+                .find(|s| s.marker.as_deref() == Some("webSearch"))
+                .cloned()
+        {
+            saved.steps.push(ws_step);
+            saved.updated_at = Utc::now().timestamp();
+            let _ = state.store.upsert_rp_preset(&saved).await;
+        }
+    }
     if let Some(mut card) = state
         .store
         .get_rp_character(BUILTIN_KURISU_CHARACTER_ID)
@@ -1488,8 +1523,35 @@ pub async fn prompt_preview(
         None
     };
 
+    let rp_active = rp
+        .character
+        .as_ref()
+        .is_some_and(|c| c.id != DEFAULT_ASSISTANT_CHARACTER_ID)
+        || rp.preset.id != DEFAULT_ASSISTANT_PRESET_ID;
+    let web_search_on = rp
+        .preset
+        .steps
+        .iter()
+        .any(|s| s.enabled && s.marker.as_deref() == Some("webSearch"));
+
     let tieba_tools_guidance = if tieba_tools_on {
-        Some(crate::capability_registry::render_dynamic_capability_summary())
+        if rp_active {
+            Some(tieba_prime_engine::RP_TIEBA_TOOLS_GUIDANCE.to_string())
+        } else {
+            Some(crate::capability_registry::render_dynamic_capability_summary())
+        }
+    } else {
+        None
+    };
+    let web_search_guidance = if web_search_on {
+        Some(
+            if rp_active {
+                tieba_prime_engine::RP_WEB_SEARCH_GUIDANCE
+            } else {
+                tieba_prime_engine::WEB_SEARCH_GUIDANCE
+            }
+            .to_string(),
+        )
     } else {
         None
     };
@@ -1507,11 +1569,6 @@ pub async fn prompt_preview(
         .max()
         .unwrap_or(2048);
     let recursive_scanning = rp.lore_pack_metas.iter().any(|m| m.recursive_scanning);
-    let rp_active = rp
-        .character
-        .as_ref()
-        .is_some_and(|c| c.id != DEFAULT_ASSISTANT_CHARACTER_ID)
-        || rp.preset.id != DEFAULT_ASSISTANT_PRESET_ID;
 
     let assembled = assemble_rp_messages(&RpAssembleInput {
         preset: &rp.preset,
@@ -1532,6 +1589,7 @@ pub async fn prompt_preview(
         extra_system_blocks: &[],
         tieba_context_text: tieba_ctx_text.as_deref(),
         tieba_tools_guidance: tieba_tools_guidance.as_deref(),
+        web_search_guidance: web_search_guidance.as_deref(),
         now: None,
         current_turn: rp.session_rp.turn_count.saturating_add(1),
         lore_timers: &rp.session_rp.lore_timers,
@@ -1720,9 +1778,12 @@ pub async fn regenerate_message(
     Path((session_id, message_id)): Path<(String, String)>,
     Json(req): Json<RegenerateMessageRequest>,
 ) -> Result<
-    axum::response::sse::Sse<
-        axum::response::sse::KeepAliveStream<CancelStream<ReceiverStream<Result<Event, Infallible>>>>,
-    >,
+    (
+        axum::http::HeaderMap,
+        axum::response::sse::Sse<
+            axum::response::sse::KeepAliveStream<CancelStream<ReceiverStream<Result<Event, Infallible>>>>,
+        >,
+    ),
     ApiError,
 > {
     let account_id = active_assistant_account_id(&state).await;
@@ -1790,6 +1851,7 @@ pub async fn regenerate_message(
 
     let (ev_tx, mut ev_rx) = mpsc::channel::<AssistantStreamEvent>(64);
     let (sse_tx, sse_rx) = mpsc::channel::<Result<Event, Infallible>>(64);
+    let _ = sse_tx.try_send(Ok(Event::default().comment("open")));
 
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<Result<AssistantChatMessage, String>>();
 
@@ -1887,7 +1949,19 @@ pub async fn regenerate_message(
         inner: Box::pin(ReceiverStream::new(sse_rx)),
         _guards: (AbortOnDrop(Some(run_handle)), AbortOnDrop(Some(fwd_handle))),
     };
-    Ok(Sse::new(body_stream).keep_alive(KeepAlive::default()))
+    let mut sse_headers = axum::http::HeaderMap::new();
+    sse_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache, no-transform"),
+    );
+    sse_headers.insert(
+        axum::http::header::HeaderName::from_static("x-accel-buffering"),
+        axum::http::HeaderValue::from_static("no"),
+    );
+    Ok((
+        sse_headers,
+        Sse::new(body_stream).keep_alive(KeepAlive::default()),
+    ))
 }
 
 #[cfg(test)]

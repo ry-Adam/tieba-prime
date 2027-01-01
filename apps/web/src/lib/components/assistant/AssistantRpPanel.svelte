@@ -39,6 +39,7 @@
     countPresetPermissionOverrides,
     presetContextEnabled,
     presetRpBuilderEnabled,
+    presetWebSearchEnabled,
     presetToolsEnabled,
     readImportFile,
     sanitizeExportFilename,
@@ -1113,6 +1114,7 @@
         {:else if assistantRp.preview}
           {const pv = $derived(assistantRp.preview)}
           {const pvRpBuilderOn = $derived(pv.rp_builder_enabled ?? presetRpBuilderEnabled(assistantRp.activePreset))}
+          {const pvWebSearchOn = $derived(pv.web_search_enabled ?? presetWebSearchEnabled(assistantRp.activePreset))}
           {const pvShowRpBuilder = $derived(
             pv.rp_builder_enabled === true ||
               Boolean(assistantRp.activePreset?.steps?.some((s) => s && s.marker === 'rpBuilder')),
@@ -1139,6 +1141,9 @@
             </span>
             <span class="rounded-full px-2 py-0.5 font-medium {pv.tieba_context_enabled ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
               页面上下文：{pv.tieba_context_enabled ? '开' : '关'}
+            </span>
+            <span class="rounded-full px-2 py-0.5 font-medium {pvWebSearchOn ? 'bg-ok-soft text-ok-text' : 'bg-sunken text-ink-3'}">
+              联网搜索：{pvWebSearchOn ? '开' : '关'}
             </span>
             {#if pvShowRpBuilder}
               <span class="rounded-full px-2 py-0.5 font-medium {pvRpBuilderOn ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">

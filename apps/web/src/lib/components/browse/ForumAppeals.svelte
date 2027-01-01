@@ -32,8 +32,15 @@
       shownFid = fid;
       picked.clear();
       confirming = null;
+      data.markForumAppealsSeen(fid);
       void list.reload();
     });
+  });
+
+  $effect(() => {
+    if (!list.loading) {
+      untrack(() => data.markForumAppealsSeen(fid));
+    }
   });
 
   async function handle(ids: number[], refuse: boolean) {

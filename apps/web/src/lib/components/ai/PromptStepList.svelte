@@ -26,6 +26,7 @@
   let openId = $state<string | null>(null);
 
   const hasRpBuilderStep = $derived(steps.some((s) => s.marker === 'rpBuilder'));
+  const hasWebSearchStep = $derived(steps.some((s) => s.marker === 'webSearch'));
 
   const ROLES = [
     { value: 'system', label: 'system' },
@@ -101,6 +102,23 @@
     };
     emit([...steps, step]);
   }
+
+  function addWebSearchStep() {
+    if (disabled || hasWebSearchStep) return;
+    const step: RpPromptStep = {
+      id: newId(),
+      name: '联网搜索',
+      role: 'system',
+      enabled: true,
+      pinned_position: 'relative',
+      content: '',
+      order: steps.length,
+      marker: 'webSearch',
+      injection_depth: 4,
+      injection_order: 100,
+    };
+    emit([...steps, step]);
+  }
 </script>
 
 <div class="overflow-hidden rounded-xl border border-line bg-panel" data-testid="prompt-step-list">
@@ -114,7 +132,9 @@
         {const markerBadge = $derived(
           step.marker === 'rpBuilder'
             ? STEP_MARKER_META.rpBuilder.shortBadge
-            : stepMarkerBadge(step.marker),
+            : step.marker === 'webSearch'
+              ? STEP_MARKER_META.webSearch.shortBadge
+              : stepMarkerBadge(step.marker),
         )}
         {const isAtDepth = $derived(step.pinned_position === 'at_depth')}
         {const depthNum = $derived(
@@ -274,13 +294,15 @@
                       控制是否向模型开放贴吧查询与处置工具。
                     {:else if step.marker === 'tiebaContext'}
                       控制是否自动注入当前正在浏览的贴吧/帖子上下文。
+                    {:else if step.marker === 'webSearch'}
+                      {STEP_MARKER_META.webSearch.description}
                     {:else if step.marker === 'rpBuilder'}
                       {STEP_MARKER_META.rpBuilder.description}
                     {:else}
                       系统占位条目，运行时会自动填入对应内容。
                     {/if}
                   </span>
-                  {#if step.marker === 'rpBuilder'}
+                  {#if step.marker === 'rpBuilder' || step.marker === 'webSearch'}
                     <button
                       type="button"
                       class="btn btn-quiet h-6 shrink-0 gap-1 px-1.5 text-[11px] text-danger-text"
@@ -304,6 +326,15 @@
       {disabled}
       onclick={addStep}
     ><Plus size={13} />{addLabel}</button>
+    {#if !hasWebSearchStep}
+      <button
+        type="button"
+        class="flex h-9 shrink-0 items-center justify-center gap-1 px-3 text-xs font-medium text-accent-text transition hover:bg-accent-soft/50 disabled:opacity-50"
+        title={STEP_MARKER_META.webSearch.description}
+        {disabled}
+        onclick={addWebSearchStep}
+      >🌐 联网</button>
+    {/if}
     {#if !hasRpBuilderStep}
       <button
         type="button"

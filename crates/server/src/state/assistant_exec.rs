@@ -512,7 +512,9 @@ impl ServerAssistantExecutor {
 
     async fn dispatch(&self, tool_name: &str, args: Value) -> Result<(String, Value)> {
         match tool_name {
-            "search_threads"
+            "web_search"
+                | "fetch_web_page"
+                | "search_threads"
                 | "get_forum_threads"
                 | "harvest_forum_candidates"
                 | "get_thread_posts"

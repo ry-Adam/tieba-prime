@@ -1629,7 +1629,7 @@ async fn assistant_auto_memory_extraction_and_injection_respects_toggle() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 6: 全量 111 工具目录结构不变量与权限/标签覆盖验证
+// Test 6: 全量 113 工具目录结构不变量与权限/标签覆盖验证
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1637,8 +1637,8 @@ fn tool_catalog_structural_invariants_and_policy_coverage() {
     let catalog = tool_catalog();
     assert_eq!(
         catalog.len(),
-        111,
-        "expected exactly 111 registered tools in tool_catalog()"
+        113,
+        "expected exactly 113 registered tools in tool_catalog()"
     );
 
     let mut seen = std::collections::HashSet::new();

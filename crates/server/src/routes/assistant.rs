@@ -957,9 +957,14 @@ pub async fn chat_stream(
     State(state): State<AppState>,
     Json(req): Json<AssistantChatRequest>,
 ) -> Result<
-    axum::response::sse::Sse<
-        impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>,
-    >,
+    (
+        axum::http::HeaderMap,
+        axum::response::sse::Sse<
+            impl futures_util::Stream<
+                Item = Result<axum::response::sse::Event, std::convert::Infallible>,
+            >,
+        >,
+    ),
     ApiError,
 > {
     use axum::response::sse::{Event, KeepAlive, Sse};
@@ -1046,10 +1051,13 @@ pub async fn chat_stream(
 
     let (evt_tx, mut evt_rx) = mpsc::channel::<tieba_prime_engine::AssistantStreamEvent>(64);
     let (sse_tx, sse_rx) = mpsc::channel::<Result<Event, std::convert::Infallible>>(64);
+    // 立刻刷出一帧 SSE 注释，促使 WebView / 反向代理立即刷出响应头并进入流式输出
+    let _ = sse_tx.try_send(Ok(Event::default().comment("open")));
     let state_run = state.clone();
     let state_fwd = state.clone();
     let sid_fwd = session_id.clone();
 
+    let user_msg_id = user_msg.id.clone();
     let rp_bundle = super::assistant_rp::load_rp_chat_bundle(&state, &session_id, &cfg).await?;
     let rp_state_orig = rp_bundle.session_rp.clone();
     let sid_run = session_id.clone();
@@ -1111,6 +1119,7 @@ pub async fn chat_stream(
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("session_id".to_string(), json!(sid_fwd));
                         obj.insert("message_id".to_string(), json!(message.id));
+                        obj.insert("user_message_id".to_string(), json!(user_msg_id));
                         obj.insert("swipes".to_string(), json!(message.swipes));
                         obj.insert("swipe_index".to_string(), json!(message.swipe_index));
                         obj.insert("triggered_lore".to_string(), json!(message.triggered_lore));
@@ -1132,7 +1141,20 @@ pub async fn chat_stream(
         inner: Box::pin(tokio_stream::wrappers::ReceiverStream::new(sse_rx)),
         _guards: (AbortOnDrop(Some(run_handle)), AbortOnDrop(Some(fwd_handle))),
     };
-    Ok(Sse::new(body_stream).keep_alive(KeepAlive::default()))
+    let mut sse_headers = axum::http::HeaderMap::new();
+    sse_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache, no-transform"),
+    );
+    sse_headers.insert(
+        axum::http::header::HeaderName::from_static("x-accel-buffering"),
+        axum::http::HeaderValue::from_static("no"),
+    );
+
+    Ok((
+        sse_headers,
+        Sse::new(body_stream).keep_alive(KeepAlive::default()),
+    ))
 }
 
 pub async fn confirm_action(

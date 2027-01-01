@@ -490,6 +490,8 @@ pub struct RpPromptPreview {
     pub tieba_context_enabled: bool,
     #[serde(default)]
     pub rp_builder_enabled: bool,
+    #[serde(default)]
+    pub web_search_enabled: bool,
 }
 
 #[cfg(test)]

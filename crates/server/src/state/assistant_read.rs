@@ -6,6 +6,32 @@ impl ServerAssistantExecutor {
     pub(super) async fn dispatch_read(&self, tool_name: &str, args: Value) -> Result<(String, Value)> {
         let s = &self.state;
         match tool_name {
+            "web_search" => {
+                let query = args
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(6);
+                super::assistant_web::run_web_search(query, limit).await
+            }
+            "fetch_web_page" => {
+                let url = args
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let max_chars = args
+                    .get("max_chars")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(4000);
+                super::assistant_web::run_fetch_web_page(url, max_chars).await
+            }
             "search_threads" => {
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let mut fid = args.get("fid").and_then(Value::as_i64);
@@ -744,14 +770,64 @@ impl ServerAssistantExecutor {
                     )
                     .await,
                 )?;
-                let summary = match &profile {
-                    Some(u) => format!(
-                        "当前账号「{}」（关注 {} / 粉丝 {} / 关注吧 {}）",
-                        u.nick_name, u.follow_num, u.fan_num, u.like_forum_num
-                    ),
-                    None => "当前未登录贴吧账号".to_string(),
+                let (summary, payload) = match &profile {
+                    Some(u) => {
+                        let managed_forums: Vec<Value> = u
+                            .managed_forum_statuses
+                            .iter()
+                            .filter(|st| st.is_target_bawu && st.bawu_role != BawuRole::None)
+                            .map(|st| {
+                                let role_zh = match st.bawu_role {
+                                    BawuRole::Admin => "吧主",
+                                    BawuRole::Manager => "小吧主",
+                                    BawuRole::Assistant => "吧务助理",
+                                    BawuRole::None => "普通成员",
+                                };
+                                json!({
+                                    "fid": st.fid,
+                                    "fname": st.fname,
+                                    "role": role_zh,
+                                })
+                            })
+                            .collect();
+                        let mut profile_json = serde_json::to_value(u)?;
+                        if let Some(obj) = profile_json.as_object_mut() {
+                            // 去掉原始内部校验数组，避免空数组误导模型在普通查资料时胡诌「未绑定管辖贴吧、无法执行吧务写操作」
+                            obj.remove("managed_forum_statuses");
+                            if !managed_forums.is_empty() {
+                                obj.insert("managed_forums".to_string(), Value::Array(managed_forums.clone()));
+                            }
+                        }
+                        let summary = if managed_forums.is_empty() {
+                            format!(
+                                "当前账号「{}」（关注 {} / 粉丝 {} / 关注吧 {}）",
+                                u.nick_name, u.follow_num, u.fan_num, u.like_forum_num
+                            )
+                        } else {
+                            let names: Vec<String> = managed_forums
+                                .iter()
+                                .filter_map(|v| {
+                                    Some(format!(
+                                        "{}（{}）",
+                                        v.get("fname")?.as_str()?,
+                                        v.get("role")?.as_str()?
+                                    ))
+                                })
+                                .collect();
+                            format!(
+                                "当前账号「{}」（关注 {} / 粉丝 {} / 关注吧 {}；已核实管辖：{}）",
+                                u.nick_name,
+                                u.follow_num,
+                                u.fan_num,
+                                u.like_forum_num,
+                                names.join("、")
+                            )
+                        };
+                        (summary, json!({ "profile": profile_json }))
+                    }
+                    None => ("当前未登录贴吧账号".to_string(), json!({ "profile": Value::Null })),
                 };
-                Ok((summary, json!({ "profile": profile })))
+                Ok((summary, payload))
             }
 
             "get_user_relations" => {

@@ -19,6 +19,8 @@ import { upsert } from './resource.svelte';
 import { swrCache } from './swr-cache';
 import { ui } from './ui.svelte';
 
+const LAST_CHARACTER_KEY = 'assistant_rp_last_character_v1';
+
 class AssistantRpStore {
   loaded = $state(false);
   loading = $state(false);
@@ -117,7 +119,13 @@ class AssistantRpStore {
     if (card?.default_preset_id && this.presets.some((preset) => preset.id === card.default_preset_id)) {
       return card.default_preset_id;
     }
-    return this.presets.find((preset) => preset.id === 'builtin-default')?.id ?? (this.defaultPresetId || null);
+    const isCustomRp = Boolean(card && card.id !== 'builtin-assistant');
+    const fallbackId = isCustomRp ? 'builtin-immersive-rp' : 'builtin-default';
+    return (
+      this.presets.find((preset) => preset.id === fallbackId)?.id ??
+      this.presets.find((preset) => preset.id === 'builtin-default')?.id ??
+      (this.defaultPresetId || null)
+    );
   }
 
   get activePersona(): RpUserPersona | null {
@@ -194,6 +202,49 @@ class AssistantRpStore {
     this.lorePacks = overview.lore_packs ?? [];
     this.cleaners = overview.cleaners ?? [];
     this.defaultPresetId = overview.default_preset_id ?? '';
+    // 若当前尚未绑定具体会话且无草稿，自动恢复上次选中的角色卡（避免重开抽屉或新对话退回默认卡）
+    if (!this.currentSessionId && !this.#draft) {
+      const savedCharId = loadScopedPref<string | null>(
+        this.#scope,
+        LAST_CHARACTER_KEY,
+        null,
+      );
+      if (savedCharId && this.characters.some((c) => c.id === savedCharId)) {
+        const savedCard = this.characters.find((c) => c.id === savedCharId);
+        this.#draft = {
+          ...this.#emptySession(),
+          character_id: savedCharId,
+          preset_id:
+            savedCard?.default_preset_id &&
+            this.presets.some((p) => p.id === savedCard.default_preset_id)
+              ? savedCard.default_preset_id
+              : null,
+        };
+      }
+    }
+  }
+
+  /** 开启新对话时沿用当前选中的角色卡/人设/预设/世界书草稿，避免每次新开对话都要手动切回角色卡 */
+  preserveSelectionForNewSession(): void {
+    const prev = this.sessionState;
+    const activeChar = this.activeCharacter;
+    const activePersona = this.activePersona;
+    const activePreset = this.activePreset;
+    const presetLocked = this.presetLocked;
+    this.currentSessionId = null;
+    this.#draftId = null;
+    this.#draftPresetLocked = presetLocked;
+    this.#draft = {
+      ...this.#emptySession(),
+      character_id: activeChar?.id ?? prev.character_id ?? null,
+      persona_id: activePersona?.id ?? prev.persona_id ?? null,
+      preset_id:
+        presetLocked || (activePreset?.id && activePreset.id !== this.defaultPresetId)
+          ? (activePreset?.id ?? null)
+          : null,
+      mounted_lore_pack_ids: [...(prev.mounted_lore_pack_ids ?? [])],
+    };
+    this.invalidatePreview();
   }
 
   resetDraft(): void {
@@ -251,6 +302,7 @@ class AssistantRpStore {
   async switchCharacter(characterId: string): Promise<boolean> {
     const card = this.characters.find((character) => character.id === characterId);
     if (!card) return false;
+    saveScopedPref(this.#scope, LAST_CHARACTER_KEY, card.id);
     return this.updateSessionState({
       character_id: card.id,
       ...(this.presetLocked ? {} : { preset_id: card.default_preset_id ?? null }),

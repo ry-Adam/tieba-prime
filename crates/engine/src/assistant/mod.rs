@@ -2,6 +2,7 @@
 
 pub mod builtin_kurisu;
 mod confirm;
+mod dsml_filter;
 mod executor;
 mod executor_chat;
 mod llm_round;
@@ -39,10 +40,10 @@ pub use confirm::{
 };
 pub use executor::AssistantOrchestrator;
 pub use rp_assemble::{
-    RP_BUILDER_METHODOLOGY, RpAssembleInput, RpAssembleOutput, RpMacroContext,
-    apply_mvu_update_blocks, apply_rp_cleaners, assemble_rp_messages, builtin_rp_presets,
-    expand_rp_macros, parse_st_regex_pattern, parse_st_regex_pattern_with_global,
-    scope_rp_cleaners,
+    RP_BUILDER_METHODOLOGY, RP_TIEBA_TOOLS_GUIDANCE, RP_WEB_SEARCH_GUIDANCE, RpAssembleInput,
+    RpAssembleOutput, RpMacroContext, WEB_SEARCH_GUIDANCE, apply_mvu_update_blocks,
+    apply_rp_cleaners, assemble_rp_messages, builtin_rp_presets, expand_rp_macros,
+    parse_st_regex_pattern, parse_st_regex_pattern_with_global, scope_rp_cleaners,
 };
 pub use rp_import::{
     ImportedCharacterBundle, ImportedPresetBundle, ImportedWorldbookBundle, MAX_ST_JSON_BYTES,
@@ -61,9 +62,9 @@ pub use tools_catalog::tool_catalog;
 const MAX_TOOL_ROUNDS: usize = 12;
 const MAX_TOOL_OUTPUT_BYTES: usize = 24 * 1024;
 const TOOL_OUTPUT_TRUNCATION_SUFFIX: &str = "...（工具输出过长已截断）";
-const MAX_CHAT_WALL_CLOCK: Duration = Duration::from_secs(180);
-const MAX_CHAT_CUMULATIVE_TOKENS: u64 = 120_000;
-const MAX_CHAT_CUMULATIVE_TOOL_OUTPUT_CHARS: usize = 200_000;
+const MAX_CHAT_WALL_CLOCK: Duration = Duration::from_secs(240);
+const MAX_CHAT_CUMULATIVE_TOKENS: u64 = 600_000;
+const MAX_CHAT_CUMULATIVE_TOOL_OUTPUT_CHARS: usize = 300_000;
 
 /// 按 UTF-8 字符边界安全截断工具输出，防止多轮累积撑爆上下文
 fn truncate_utf8_bytes(text: &str, max_bytes: usize, suffix: &str) -> String {
@@ -88,7 +89,7 @@ fn check_chat_loop_budget(
 ) -> Option<&'static str> {
     if elapsed >= MAX_CHAT_WALL_CLOCK {
         return Some(
-            "本次对话处理时间已达上限（180 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。",
+            "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。",
         );
     }
     if cumulative_tokens >= MAX_CHAT_CUMULATIVE_TOKENS {

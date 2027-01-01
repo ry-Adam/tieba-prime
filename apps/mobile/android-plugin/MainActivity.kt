@@ -125,12 +125,42 @@ class MainActivity : TauriActivity() {
     consumeDeepLinkFromIntent(intent, isColdStart = false)
   }
 
+  override fun onPause() {
+    activeWebView?.get()?.let { webView ->
+      runCatching { webView.onPause() }
+    }
+    super.onPause()
+  }
+
   override fun onResume() {
     super.onResume()
     applySystemBarsTheme()
     activeWebView?.get()?.let {
       installNativeBackHook(it)
       markNativeBackActive(it)
+      forceWebViewRepaint(it)
+    }
+  }
+
+  /**
+   * 从后台回到前台时，部分 Android WebView 版本在 onPause/onResume 后会停留在白屏/旧帧，
+   * 直到用户触摸屏幕才重新绘制。恢复时主动恢复定时器、请求重排并触发一次重绘，同时向前端派发
+   * resize 事件让视图重新同步。
+   */
+  @Suppress("DEPRECATION")
+  private fun forceWebViewRepaint(webView: WebView) {
+    webView.post {
+      if (!webView.isAttachedToWindow) return@post
+      runCatching { webView.onResume() }
+      runCatching { webView.resumeTimers() }
+      runCatching {
+        webView.evaluateJavascript(
+          "(function(){try{window.dispatchEvent(new Event('resize'));}catch(e){}})();",
+          null,
+        )
+      }
+      webView.requestLayout()
+      webView.invalidate()
     }
   }
 
