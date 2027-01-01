@@ -700,6 +700,22 @@ use super::*;
     }
 
     #[test]
+    fn fragment_content_marks_titles_of_tieba_site_links_only() {
+        let link = |text: &str, link: &str| w::Fragment {
+            kind: 1,
+            text: text.into(),
+            link: link.into(),
+            ..Default::default()
+        };
+        let (text, _, _) = content(&[
+            link("某个贴子标题", "https://tieba.baidu.com/p/123456"),
+            link("官网", "https://example.org/"),
+        ]);
+        assert!(text.contains("\u{2063}某个贴子标题 (https://tieba.baidu.com/p/123456)"));
+        assert_eq!(text.matches('\u{2063}').count(), 1);
+    }
+
+    #[test]
     fn search_posts_sanitizes_bogus_total_and_empty_has_more() {
         let empty = search_posts(
             &serde_json::json!({

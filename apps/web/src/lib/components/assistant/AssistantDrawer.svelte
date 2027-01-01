@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { api, errorText } from '$lib/api';
   import { openDeepLink } from '$lib/actions';
   import { assistantRp } from '$lib/stores/assistant-rp.svelte';
   import { assistant } from '$lib/stores/assistant.svelte';
@@ -260,6 +261,35 @@
     }
   });
 
+  let quickImportInput = $state<HTMLInputElement>();
+  let importingCharacter = $state(false);
+
+  async function handleQuickCharacterImport(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file || importingCharacter) return;
+    importingCharacter = true;
+    try {
+      const res = await api.rp.importCharacterCard(file);
+      await assistantRp.ensure(true);
+      await assistantRp.switchCharacter(res.card.id);
+      const extras: string[] = [];
+      if (res.imported_lore_count > 0) extras.push(`世界书 ${res.imported_lore_count} 条`);
+      if (res.imported_cleaner_count > 0) extras.push(`正则 ${res.imported_cleaner_count} 条`);
+      ui.toast(
+        extras.length
+          ? `已导入并切换到「${res.card.name}」（含${extras.join('、')}）`
+          : `已导入并切换到「${res.card.name}」`,
+        'success',
+      );
+    } catch (err) {
+      ui.toast(errorText(err), 'danger');
+    } finally {
+      importingCharacter = false;
+    }
+  }
+
   const characterOptions = $derived(assistantRp.characters.map((card) =>
     characterOption(card, card.id === assistantRp.globalCharacterId ? '默认' : undefined),
   ));
@@ -280,6 +310,13 @@
 </script>
 
 <div class="flex h-full flex-col">
+  <input
+    bind:this={quickImportInput}
+    type="file"
+    accept="*/*"
+    class="sr-only"
+    onchange={handleQuickCharacterImport}
+  />
   <AssistantHeader
     {view}
     readOnly={Boolean(data.assistant.value?.permissions?.read_only_lock)}
@@ -287,8 +324,10 @@
     toolsEnabled={assistantRp.toolsEnabled}
     {characterOptions}
     characterId={assistantRp.activeCharacter?.id ?? ''}
-    characterSwitchDisabled={assistant.sending || assistantRp.sessionBusy}
+    characterSwitchDisabled={assistant.sending || assistantRp.sessionBusy || importingCharacter}
+    {importingCharacter}
     onSelectCharacter={(id) => void assistantRp.switchCharacter(id)}
+    onImportCharacter={() => quickImportInput?.click()}
     onToggleHistory={() => toggleView('history')}
     onToggleMemory={() => toggleView('memory')}
     onToggleRp={() => toggleView('rp')}

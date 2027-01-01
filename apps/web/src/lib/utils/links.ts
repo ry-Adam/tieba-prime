@@ -138,19 +138,4 @@ export function readIntent(raw: string): Intent | null {
   return { kind: 'text', text };
 }
 
-export type TextPart = { text: string; href?: string };
-
-/** 正文按链接切段；其余保持纯文本，由模板转义输出 */
-export function linkify(text: string): TextPart[] {
-  const parts: TextPart[] = [];
-  let last = 0;
-  for (const match of text.matchAll(/https?:\/\/[\w\-./?%&=+#:~@!$*;,]+/g)) {
-    const href = safeHttpUrl(match[0]);
-    if (!href) continue;
-    if (match.index > last) parts.push({ text: text.slice(last, match.index) });
-    parts.push({ text: match[0], href });
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push({ text: text.slice(last) });
-  return parts;
-}
+export { linkify, type TextPart } from './rich-link';

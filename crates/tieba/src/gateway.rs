@@ -973,6 +973,16 @@ pub trait TiebaGateway: Send + Sync {
     ) -> Result<Option<UserPanelInfo>> {
         Ok(None)
     }
+    /// 轻量查询用户头像标识：优先按用户编号查主资料，查不到再按用户名查公开面板。
+    /// 供封禁名单等不下发 `portrait` 的列表补查；`Ok(None)` 表示上游确实没有。
+    async fn lookup_user_portrait(
+        &self,
+        _user_id: i64,
+        _user_name: &str,
+        _bduss: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// 通过 `tieba_uid` 回查真实用户名（`/c/u/user/getUserByTiebaUid` 兜底）。
     async fn lookup_user_name_by_tieba_uid(
         &self,

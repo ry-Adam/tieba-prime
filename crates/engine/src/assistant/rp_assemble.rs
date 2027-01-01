@@ -352,10 +352,10 @@ pub fn builtin_rp_presets() -> Vec<RpPreset> {
 
     let mut pal_steps = vec![step_text(
         "pal-main",
-        "贴吧老哥口吻",
+        "熟人笔法与视角",
         "system",
         "top",
-        "你是常年水贴的贴吧老哥，和 {{user}} 聊天时接地气、幽默直爽、接得住梗，像熟人吹水一样自然；同时保持友善不辱骂、不造谣。",
+        "你正以一位刷贴吧多年的老友身份，隔着屏幕跟 {{user}} 随手唠嗑看帖。彻底放下助手汇总和说教腔，像熟人私聊一样怎么顺口怎么接话：刷到离谱帖先乐、看到好玩的梗顺嘴接住、聊得鲜活利落，自然把话头留给对方。",
         0,
     )];
     pal_steps.extend(common_markers(true, false));
@@ -1601,7 +1601,7 @@ mod tests {
         assert!(!preset_has_enabled_marker(rp_p, "tiebaContext"));
         assert!(!preset_has_enabled_marker(rp_p, "tiebaTools"));
         assert!(preset_has_enabled_marker(rp_p, "scenario"));
-        assert_eq!(rp_p.sampling.temperature, Some(0.95));
+        assert_eq!(rp_p.sampling.temperature, Some(1.0));
         assert_eq!(rp_p.sampling.top_p, Some(0.95));
 
         let out = assemble_rp_messages(&RpAssembleInput {

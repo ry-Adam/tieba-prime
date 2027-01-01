@@ -570,7 +570,7 @@
       <input
         bind:this={charImportEl}
         type="file"
-        accept=".png,.json,.charx,.zip,.webp"
+        accept="*/*"
         class="sr-only"
         onchange={handleCharacterImport}
       />
@@ -840,7 +840,7 @@
       <input
         bind:this={presetImportEl}
         type="file"
-        accept=".json,application/json"
+        accept="*/*"
         class="sr-only"
         onchange={handlePresetImport}
       />

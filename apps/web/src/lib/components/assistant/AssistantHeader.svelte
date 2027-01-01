@@ -4,6 +4,7 @@
   import History from 'lucide-svelte/icons/history';
   import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
   import SquarePen from 'lucide-svelte/icons/square-pen';
+  import Upload from 'lucide-svelte/icons/upload';
   import X from 'lucide-svelte/icons/x';
   import SearchableSelect from '../ai/SearchableSelect.svelte';
   import type { SearchableOption } from '../ai/rp-display';
@@ -18,7 +19,9 @@
     characterOptions,
     characterId,
     characterSwitchDisabled = false,
+    importingCharacter = false,
     onSelectCharacter,
+    onImportCharacter,
     onToggleHistory,
     onToggleMemory,
     onToggleRp,
@@ -33,7 +36,9 @@
     characterOptions: SearchableOption[];
     characterId: string;
     characterSwitchDisabled?: boolean;
+    importingCharacter?: boolean;
     onSelectCharacter: (id: string) => void;
+    onImportCharacter?: () => void;
     onToggleHistory: () => void;
     onToggleMemory: () => void;
     onToggleRp: () => void;
@@ -60,7 +65,37 @@
         compact
         disabled={characterSwitchDisabled}
         onchange={onSelectCharacter}
-      />
+      >
+        {#snippet footer(close)}
+          <div class="flex items-center gap-1.5">
+            {#if onImportCharacter}
+              <button
+                type="button"
+                class="btn btn-primary h-8 flex-1 justify-center gap-1 px-2 text-xs"
+                disabled={importingCharacter}
+                onclick={() => {
+                  close();
+                  onImportCharacter();
+                }}
+              >
+                <Upload size={13} />
+                <span>{importingCharacter ? '导入中…' : '导入角色卡'}</span>
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="btn h-8 flex-1 justify-center gap-1 px-2 text-xs"
+              onclick={() => {
+                close();
+                onToggleRp();
+              }}
+            >
+              <BookOpen size={13} />
+              <span>管理角色卡</span>
+            </button>
+          </div>
+        {/snippet}
+      </SearchableSelect>
     {/if}
   </div>
   <button

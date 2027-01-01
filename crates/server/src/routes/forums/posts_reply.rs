@@ -32,6 +32,8 @@ pub struct PostsQuery {
     pub account_id: Option<String>,
     pub locate_pid: Option<i64>,
     pub force_refresh: Option<bool>,
+    /// 只读探查（正文链接解析标题）：不写浏览历史与本地留档
+    pub peek: Option<bool>,
 }
 
 pub async fn list_posts(
@@ -54,7 +56,9 @@ pub async fn list_posts(
     if q.force_refresh == Some(true) {
         state.read_cache.refresh_thread(tid);
     } else if let Some(hit) = state.hot_reads.get::<ThreadDetail>(&hot_key, stamp) {
-        spawn_browse_records(&state, &acc_scope, hit.clone(), requested_page, false);
+        if q.peek != Some(true) {
+            spawn_browse_records(&state, &acc_scope, hit.clone(), requested_page, false);
+        }
         return ok_json(ThreadDetail::clone(&hit));
     }
     let mut detail = if sort == PostSort::Desc {
@@ -146,7 +150,9 @@ pub async fn list_posts(
     state.apply_browse_rules_to_detail(&mut detail).await?;
     let detail = Arc::new(detail);
     state.hot_reads.put(hot_key, stamp, detail.clone());
-    spawn_browse_records(&state, &acc_scope, detail.clone(), requested_page, true);
+    if q.peek != Some(true) {
+        spawn_browse_records(&state, &acc_scope, detail.clone(), requested_page, true);
+    }
     ok_json(ThreadDetail::clone(&detail))
 }
 

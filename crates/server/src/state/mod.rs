@@ -361,6 +361,8 @@ pub struct AppState {
     pub batch_plans: crate::ops::BatchPlanStore,
     pub archive_queue: crate::ops::ArchiveQueue,
     pub user_card_cache: crate::ops::UserCardCache,
+    /// 封禁名单头像补查缓存（百度网页端名单不下发 `portrait`）
+    pub ban_portraits: crate::ban_portraits::BanPortraitCache,
     pub user_dossier_cache: crate::ops::UserDossierCache,
     pub official_notices_cache: crate::ops::OfficialNoticesCache,
     pub user_search_cache: crate::ops::UserSearchCache,

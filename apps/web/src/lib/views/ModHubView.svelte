@@ -264,6 +264,13 @@
                 <button
                   type="button"
                   class="btn btn-quiet h-7 px-2 text-xs text-ink-2 max-md:min-h-9 pointer-coarse:min-h-9"
+                  onclick={() => workspace.openForum(forum.fid, forum.fname, 'blocks')}
+                >
+                  吧务
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-quiet h-7 px-2 text-xs text-ink-2 max-md:min-h-9 pointer-coarse:min-h-9"
                   onclick={() => workspace.openForum(forum.fid, forum.fname)}
                 >
                   进吧

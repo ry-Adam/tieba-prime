@@ -65,6 +65,8 @@ const TIEBA_WEB_HOSTS = new Set([
   'tiebac.baidu.com',
   'm.tieba.com',
   'tieba.baidu.com.cn',
+  'tieba.com',
+  'www.tieba.com',
   'jump2.bdimg.com',
   'jump.bdimg.com',
 ]);

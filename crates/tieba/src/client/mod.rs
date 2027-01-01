@@ -580,6 +580,16 @@ impl TiebaGateway for RealTiebaClient {
         self.get_user_panel_impl(portrait, b).await
     }
 
+    async fn lookup_user_portrait(
+        &self,
+        user_id: i64,
+        user_name: &str,
+        bduss: &str,
+    ) -> Result<Option<String>> {
+        self.lookup_user_portrait_impl(user_id, user_name, bduss)
+            .await
+    }
+
     async fn lookup_user_name_by_tieba_uid(
         &self,
         tieba_uid: i64,

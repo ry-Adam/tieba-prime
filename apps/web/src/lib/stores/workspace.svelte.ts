@@ -121,6 +121,7 @@ class Workspace {
 
   readonly activeId = $derived(this.side === 'right' && this.right ? this.right : this.left);
   readonly active = $derived(this.tabs.find((t) => t.id === this.activeId) ?? HOME);
+  readonly inForumModeration = $derived(this.active.kind === 'forum' && Boolean(this.active.section) && this.active.section !== 'feed');
   readonly split = $derived(this.right !== null);
   readonly activeRootId = $derived.by(() => {
     if (this.isMobileRoot(this.activeId)) return this.activeId;
@@ -390,7 +391,7 @@ class Workspace {
         tab.fname = cleanFname;
         tab.title = title;
       }
-      if (section) tab.section = section;
+      tab.section = section ?? 'feed';
       if (opts?.goodOnly !== undefined) {
         tab.goodOnly = opts.goodOnly;
         tab.goodJump = (tab.goodJump ?? 0) + 1;
@@ -762,8 +763,18 @@ class Workspace {
     return true;
   }
 
+  returnToForumFeed(tab: ForumTab): void {
+    tab.section = 'feed';
+  }
+
   back(): boolean {
-    return ui.dismissTop() || this.popMobileBack();
+    if (ui.dismissTop()) return true;
+    const current = this.active;
+    if (current.kind === 'forum' && this.inForumModeration) {
+      this.returnToForumFeed(current);
+      return true;
+    }
+    return this.popMobileBack();
   }
 }
 

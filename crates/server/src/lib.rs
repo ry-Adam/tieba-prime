@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod auth;
+pub mod ban_portraits;
 pub mod capability_registry;
 pub mod cli;
 pub mod crypto;

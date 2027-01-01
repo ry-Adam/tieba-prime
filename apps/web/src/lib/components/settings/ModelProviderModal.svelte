@@ -315,7 +315,7 @@
     if (!isEdit || !source || !ondeleted) return;
     const { ok } = await ui.ask({
       title: `删除模型「${source.name}」？`,
-      body: '用到它的分工会改用备用模型。',
+      body: '已分配给它的场景将改用备用模型。',
       okLabel: '删除',
       danger: true,
     });

@@ -1,4 +1,4 @@
-name: Coverage
+name: 测试覆盖率统计
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   rust-coverage:
     timeout-minutes: 45
-    name: Rust Coverage (cargo-llvm-cov)
+    name: Rust 覆盖率（cargo-llvm-cov）
     runs-on: ubuntu-latest
     env:
       # Initial conservative smoke floor (cargo-llvm-cov is not installed on the authoring host).
@@ -60,7 +60,7 @@ jobs:
 
   web-coverage:
     timeout-minutes: 15
-    name: Web Coverage (Node V8)
+    name: Web 前端覆盖率（Node V8）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -107,7 +107,7 @@ jobs:
 
   desktop-coverage:
     timeout-minutes: 15
-    name: Desktop Coverage (Node V8)
+    name: 桌面端覆盖率（Node V8）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -154,7 +154,7 @@ jobs:
 
   coverage-summary:
     timeout-minutes: 5
-    name: Coverage Summary
+    name: 覆盖率汇总
     runs-on: ubuntu-latest
     if: always()
     needs: [rust-coverage, web-coverage, desktop-coverage]

@@ -1,4 +1,4 @@
-name: Promote Release
+name: 正式发布镜像同步
 
 on:
   release:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   promote-docker-latest:
-    name: Promote GHCR Docker :latest
+    name: 同步 GHCR Docker :latest 标签
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v') }}

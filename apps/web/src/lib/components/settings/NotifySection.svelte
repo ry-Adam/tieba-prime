@@ -284,7 +284,7 @@
   {const r = $derived(route)}
   <Modal title={data.routes.value.some((x) => x.id === r.id) ? '编辑提醒规则' : '添加提醒规则'} width={560} locked={busy === r.id} onclose={() => (route = null)}>
     <div class="flex flex-col gap-4">
-      <Field label="名称"><input class="field" bind:value={r.name} placeholder="例如：重要的马上告诉我" /></Field>
+      <Field label="名称"><input class="field" bind:value={r.name} placeholder="例如：重要通知" /></Field>
       <Field label="发生这些事时" group><div class="flex flex-wrap gap-1.5">{#each EVENTS as [value, label] (value)}<button type="button" class="chip" aria-pressed={r.event_types.includes(value)} onclick={() => (r.event_types = toggle(r.event_types, value))}>{label}</button>{/each}</div></Field>
       <Field label="通知到" group><div class="flex flex-wrap gap-1.5">{#each data.channels.value as c, __i (uniqueKey(c.id, __i))}<button type="button" class="chip" aria-pressed={r.channel_ids.includes(c.id)} onclick={() => (r.channel_ids = toggle(r.channel_ids, c.id))}>{c.name}</button>{/each}</div></Field>
       <Field label="只看这些吧" hint={r.forum_fids.length ? undefined : '没有选择时，所有贴吧都会提醒'} group><div class="flex flex-wrap gap-1.5">{#each data.forums.value as f, __i (uniqueKey(f.fid, __i))}<button type="button" class="chip" aria-pressed={r.forum_fids.includes(f.fid)} onclick={() => (r.forum_fids = toggle(r.forum_fids, f.fid))}>{forumTitle(f.fname)}</button>{/each}</div></Field>

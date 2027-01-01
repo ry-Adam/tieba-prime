@@ -101,7 +101,8 @@
   let dragging = $state(false);
   const backStack = new BackStack(
     () => flushSync(() => inside ? workspace.back() : ui.dismissTop()),
-    () => workspace.mobileNavigation && (ui.canDismiss || (inside && workspace.activeId !== 'home')),
+    () => (inside && workspace.inForumModeration) ||
+      (workspace.mobileNavigation && (ui.canDismiss || (inside && workspace.activeId !== 'home'))),
   );
 
   const inMobileThread = $derived(ui.mobile && workspace.active.kind === 'thread');
@@ -608,7 +609,7 @@
       {#if !ui.mobile}
         <Topbar {lastRead} {modKey} />
         <TabStrip />
-      {:else if !(inMobileThread && threadViewReady) && !(inMobileTopic && topicViewReady)}
+      {:else if !workspace.inForumModeration && !(inMobileThread && threadViewReady) && !(inMobileTopic && topicViewReady)}
         <MobileBar part="top" />
       {/if}
       <ProgressStrip />

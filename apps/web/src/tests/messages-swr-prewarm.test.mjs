@@ -412,8 +412,7 @@ test('static guards for MessagesView, PrivateMessagesPane, data.svelte.ts, and A
   assert.doesNotMatch(messagesView, /workspace\.activeId !== 'messages'/);
   assert.match(messagesView, /swrCache\.setFans\(/);
   assert.match(messagesView, /swrCache\.getFans\(/);
-  assert.match(messagesView, /swrCache\.setNotices\(/);
-  assert.match(messagesView, /swrCache\.getNotices\(/);
+  assert.match(messagesView, /data\.loadNotices\(/);
   assert.match(messagesView, /hydrateAccountState\(/);
 
   const pmPane = read('src/lib/components/messages/PrivateMessagesPane.svelte');
@@ -421,6 +420,8 @@ test('static guards for MessagesView, PrivateMessagesPane, data.svelte.ts, and A
   assert.match(pmPane, /swrCache\.setPmContacts\([\s\S]*?targetAccountId,/);
 
   const dataStore = read('src/lib/stores/data.svelte.ts');
+  assert.match(dataStore, /swrCache\.setNotices\(/);
+  assert.match(dataStore, /swrCache\.getNotices\(/);
   assert.match(dataStore, /swrCache\.getMessageSummary\(\)/);
   assert.match(dataStore, /swrCache\.setMessageSummary\(/);
 

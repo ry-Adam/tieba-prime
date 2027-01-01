@@ -359,20 +359,58 @@ if [[ "$SKIP_SPLASH_CHECK" -eq 0 ]]; then
     capture_ui_dump "window-dump-portrait.xml"
     DUMP_FILE="$ARTIFACT_DIR/window-dump-portrait.xml"
     # 模拟器系统应用（如 Pixel Launcher / System UI）偶发无响应弹窗会盖住本应用；
-    # 只点掉「非本应用」的系统无响应弹窗后重新检测。本应用自身无响应仍按失败处理（下方 logcat 审计会拦截）。
-    if [[ "${ANR_DISMISSED:-0}" -lt 5 ]] && grep -q 'android:id/aerr_wait' "$DUMP_FILE" 2>/dev/null; then
-      ANR_TITLE="$(grep -o 'text="[^"]*isn'"'"'t responding"' "$DUMP_FILE" | head -n1)"
-      if [[ "$ANR_TITLE" != *"Tieba Prime"* && "$ANR_TITLE" != *"贴吧 Prime"* ]]; then
-        echo "  [INFO] 检测到模拟器系统应用无响应弹窗（${ANR_TITLE}），点「等待」后重新检测"
-        WAIT_BOUNDS="$(grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$DUMP_FILE" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -n1)"
-        if [[ -n "$WAIT_BOUNDS" ]]; then
-          read -r X1 Y1 X2 Y2 <<<"$(echo "$WAIT_BOUNDS" | tr -c '0-9' ' ')"
-          adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 )) >/dev/null 2>&1 || true
+    # 使用 XML 解析准确识别（兼容 API 34+ 弯引号 isn’t / &#39;），点「Close app」清掉非本应用弹窗后重新检测。
+    if [[ "${ANR_DISMISSED:-0}" -lt 8 ]]; then
+      ANR_ACTION="$(python3 - "$DUMP_FILE" <<'PY'
+import pathlib, re, sys, xml.etree.ElementTree as ET
+p = pathlib.Path(sys.argv[1])
+if not p.is_file():
+    sys.exit(0)
+try:
+    root = ET.fromstring(p.read_text(encoding="utf-8", errors="replace"))
+except ET.ParseError:
+    sys.exit(0)
+texts = [n.attrib.get("text", "").strip() for n in root.iter("node") if n.attrib.get("text", "").strip()]
+title = next((t for t in texts if "responding" in t.lower() or "无响应" in t), "")
+if not title:
+    sys.exit(0)
+if "Tieba Prime" in title or "贴吧 Prime" in title:
+    sys.exit(0)
+target = None
+for rid in ("android:id/aerr_close", "android:id/aerr_wait"):
+    for n in root.iter("node"):
+        if n.attrib.get("resource-id") == rid:
+            target = n
+            break
+    if target is not None:
+        break
+if target is None:
+    for label in ("Close app", "Wait", "关闭应用", "等待"):
+        for n in root.iter("node"):
+            if n.attrib.get("text", "").strip().lower() == label.lower():
+                target = n
+                break
+        if target is not None:
+            break
+bounds = target.attrib.get("bounds", "") if target is not None else ""
+m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+if m:
+    x1, y1, x2, y2 = map(int, m.groups())
+    print(f"TAP:{(x1+x2)//2}:{(y1+y2)//2}:{title}")
+else:
+    print(f"BACK:0:0:{title}")
+PY
+)"
+      if [[ -n "$ANR_ACTION" ]]; then
+        IFS=: read -r ACT AX AY ATITLE <<<"$ANR_ACTION"
+        echo "  [INFO] 检测到模拟器系统应用无响应弹窗（${ATITLE}），执行 ${ACT} 清理后重新检测"
+        if [[ "$ACT" == "TAP" ]]; then
+          adb shell input tap "$AX" "$AY" >/dev/null 2>&1 || true
         else
           adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
         fi
         ANR_DISMISSED=$(( ${ANR_DISMISSED:-0} + 1 ))
-        SPLASH_DEADLINE=$(( SPLASH_DEADLINE + 6 ))
+        SPLASH_DEADLINE=$(( SPLASH_DEADLINE + 8 ))
         sleep 2
         adb shell am start -W -n "${PACKAGE}/${ACTIVITY}" >/dev/null 2>&1 || true
         sleep 2

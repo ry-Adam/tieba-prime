@@ -1,4 +1,4 @@
-name: CI
+name: 持续集成检查
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   workflow-lint:
     timeout-minutes: 5
-    name: Workflow Lint (actionlint + unique YAML keys)
+    name: 工作流语法校验（actionlint + YAML 键检查）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -73,7 +73,7 @@ jobs:
 
   rust:
     timeout-minutes: 45
-    name: Rust (clippy, test, zero-OpenSSL)
+    name: Rust 检查（clippy、单测、零 OpenSSL）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -118,7 +118,7 @@ jobs:
 
   frontend:
     timeout-minutes: 15
-    name: Frontend (lint, svelte-check, unit, build)
+    name: 前端检查（lint、svelte-check、单测、构建）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -184,7 +184,7 @@ jobs:
 
   e2e:
     timeout-minutes: 30
-    name: Playwright E2E (web + fixture server)
+    name: Playwright 端到端测试（Web + 模拟服务）
     runs-on: ubuntu-latest
     needs: [frontend]
     steps:
@@ -305,7 +305,7 @@ jobs:
 
   desktop-electron:
     timeout-minutes: 30
-    name: Electron Desktop (build, tests, Linux packaging smoke)
+    name: Electron 桌面端检查（构建、测试、Linux 打包冒烟）
     runs-on: ubuntu-latest
     needs: [frontend]
     steps:
@@ -394,7 +394,7 @@ jobs:
 
   mobile-tauri-check:
     timeout-minutes: 30
-    name: Mobile Tauri (Rust tests, runtime compile, lock check)
+    name: 移动端 Tauri 检查（Rust 单测、运行库编译、锁文件）
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -448,7 +448,7 @@ jobs:
 
   desktop-windows-check:
     timeout-minutes: 30
-    name: Windows Cargo Check
+    name: Windows Cargo 编译检查
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -467,7 +467,7 @@ jobs:
 
   docker-smoke:
     timeout-minutes: 25
-    name: Docker (build & /api/health smoke test)
+    name: Docker 镜像构建与健康检查冒烟
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -551,7 +551,7 @@ jobs:
 
   compat-and-migrations:
     timeout-minutes: 30
-    name: DB Migrations, API Compat & Release Meta
+    name: 数据库迁移、接口兼容与发布元数据校验
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -597,7 +597,7 @@ jobs:
 
   ci-gate:
     timeout-minutes: 5
-    name: All CI Gates Passed
+    name: 全部 CI 门禁通过
     runs-on: ubuntu-latest
     if: always()
     needs:

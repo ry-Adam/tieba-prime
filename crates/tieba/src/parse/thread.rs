@@ -348,6 +348,19 @@ pub fn merge_thread_video_into_first_post(first: &mut PostItem, video: &VideoMed
     }
 }
 
+fn is_tieba_site_link(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    scheme.eq_ignore_ascii_case("tiebaprime")
+        || host.ends_with("tieba.baidu.com")
+        || matches!(
+            host,
+            "tiebac.baidu.com" | "tieba.com" | "www.tieba.com" | "m.tieba.com"
+        )
+}
+
 pub(super) fn content(parts: &[w::Fragment]) -> (String, Vec<MediaItem>, Vec<VideoMedia>) {
     let mut text = String::new();
     let mut images = Vec::new();
@@ -429,6 +442,10 @@ pub(super) fn content(parts: &[w::Fragment]) -> (String, Vec<MediaItem>, Vec<Vid
                     let safe_url = sanitize_inline_tokens(&unwrapped);
                     let label = sanitize_inline_tokens(p.text.trim());
                     if !label.is_empty() && label != safe_url {
+                        // 站内链接的标题前插不可见分隔符，前端据此把标题渲染成蓝字链接
+                        if is_tieba_site_link(&safe_url) {
+                            text.push('\u{2063}');
+                        }
                         text.push_str(&label);
                         text.push_str(" (");
                         text.push_str(&safe_url);

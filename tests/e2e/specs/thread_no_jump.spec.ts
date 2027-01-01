@@ -814,3 +814,38 @@ for (const vp of [
     });
   });
 }
+
+for (const vp of [
+  { name: 'mobile-390x480', viewport: { width: 390, height: 480 }, isMobile: true, hasTouch: true },
+  { name: 'desktop-1280x480', viewport: { width: 1280, height: 480 }, isMobile: false, hasTouch: false },
+]) {
+  test.describe(`Thread 加载期间滚动位置保持 (${vp.name})`, () => {
+    test.use({ viewport: vp.viewport, isMobile: vp.isMobile, hasTouch: vp.hasTouch });
+
+    test('读者往下滚之后详情接口才返回，不弹回页首', async ({ page }) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await setupMocks(page, () => gate);
+      await acceptDisclaimer(page.context());
+      await page.goto(staticServer.url, { waitUntil: 'domcontentloaded' });
+      await page.getByText(CASES[2].title).first().click();
+
+      const preview = page.locator('[data-testid="thread-op-preview"]');
+      await preview.waitFor({ state: 'visible' });
+      const scroller = page.locator('[data-pull-refresh]').filter({ has: preview });
+      await scroller.evaluate((el) => (el.scrollTop = 160));
+      const before = await scroller.evaluate((el) => el.scrollTop);
+      expect(before).toBeGreaterThan(0);
+
+      release();
+      await page.getByText('写得很实用').waitFor();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const after = await page
+        .locator('[data-pull-refresh]')
+        .filter({ has: page.locator('[data-testid="thread-op-section"]') })
+        .evaluate((el) => el.scrollTop);
+      // 完整正文比摘要长时，浏览器滚动锚定会把位置往下补偿；只要求不往回跳
+      expect(after).toBeGreaterThanOrEqual(before - 1);
+    });
+  });
+}

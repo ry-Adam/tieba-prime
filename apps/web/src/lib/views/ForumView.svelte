@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import ArrowLeft from 'lucide-svelte/icons/arrow-left';
+  import Ellipsis from 'lucide-svelte/icons/ellipsis';
   import Plus from 'lucide-svelte/icons/plus';
   import { openWebUrl, webUrl } from '$lib/actions';
   import { api } from '$lib/api';
@@ -17,6 +19,8 @@
   import ForumModGate from '$lib/components/forum/ForumModGate.svelte';
   import ForumSectionBar from '$lib/components/forum/ForumSectionBar.svelte';
   import LazyView from '$lib/components/shell/LazyView.svelte';
+  import { openMenu } from '$lib/components/ui/Menu.svelte';
+  import Segmented from '$lib/components/ui/Segmented.svelte';
   import PullToRefresh from '$lib/components/ui/PullToRefresh.svelte';
   import { data } from '$lib/stores/data.svelte';
   import { swrCache } from '$lib/stores/swr-cache';
@@ -93,12 +97,14 @@
   const signedToday = $derived(Boolean(signEntry?.is_sign_in || localSigned));
   const isFollowed = $derived(localFollowed ?? Boolean(forum || signEntry));
   const managed = $derived(isManagedForum(forum));
-  const showModTabs = $derived(data.showModTools && managed);
   const requestedModSection = $derived(MOD_SECTIONS.has(tab.section));
   const effectiveFid = $derived(forum?.fid ?? tab.fid);
   const forumNeedsVerify = $derived(!forum || forum.bawu_role === 'none');
   const currentVerifyKey = $derived(`${data.defaultAccount?.id ?? swrCache.scope}:${effectiveFid}`);
-  const section = $derived<ForumSection>(tab.section === 'feed' || showModTabs ? tab.section : 'feed');
+  const section = $derived(tab.section || 'feed');
+  const pendingAppeals = $derived(
+    data.moderationReminders?.forums.find((item) => item.fid === effectiveFid)?.pending_appeals ?? 0,
+  );
   const showModGate = $derived(requestedModSection && !managed);
   const showColdSkeleton = $derived(
     !forum && !forumPreview && !forumSeed && !signEntry && !effectiveFname && (data.forums.loading || !data.forums.loaded),
@@ -227,7 +233,6 @@
     void [tab.fid, tab.goodJump];
     untrack(() => {
       if (tab.goodOnly) {
-        tab.section = 'feed';
         activeNavTab = null;
         goodClassId = 0;
         goodOnly = true;
@@ -305,15 +310,24 @@
     if (workspace.activeId !== 'page:search') workspace.openPage('search');
   }
 
-  const sections = [
-    { value: 'feed', label: '看贴' },
-    { value: 'blocks', label: '封禁' },
-    { value: 'appeals', label: '申诉' },
+  const sections = $derived<{ value: ForumSection; label: string; count?: number }[]>([
+    { value: 'blocks', label: '封禁中' },
+    { value: 'appeals', label: '申诉', count: pendingAppeals },
+  ]);
+  const additionalSections: { value: ForumSection; label: string }[] = [
     { value: 'keywords', label: '关键词' },
     { value: 'logs', label: '操作记录' },
     { value: 'patrol', label: '自动巡检' },
     { value: 'more', label: '更多管理' },
   ];
+  const additionalSection = $derived(additionalSections.find((item) => item.value === section));
+
+  function openModerationMenu(event: MouseEvent) {
+    openMenu(event, additionalSections.map(({ label, value }) => ({
+      label,
+      run: () => (tab.section = value),
+    })));
+  }
 
   const loadForumKeywords = () => import('$lib/components/forum/ForumKeywords.svelte');
   const loadForumBlocks = () => import('$lib/components/browse/ForumBlocks.svelte');
@@ -344,12 +358,17 @@
   }
 
   $effect(() => {
-    if (section === 'feed') void scroller?.scrollTo({ top: 0 });
+    void section;
+    scroller?.scrollTo({ top: 0 });
   });
 
   const savedScroll = new Map<string, number>();
   let currentTabKey = '';
   let lastSavedY = 0;
+
+  function backToFeed() {
+    workspace.returnToForumFeed(tab);
+  }
 
   $effect(() => {
     const key = tab.id;
@@ -390,13 +409,49 @@
   }}
 >
   <div class="mx-auto w-full max-w-[1180px] px-4 pt-3 pb-16 max-md:px-0 max-md:pt-0 max-md:pb-24 [@media(max-height:480px)]:pt-1">
-    {#if showModGate}
-      <ForumModGate
-        status={!data.forums.loaded || (forumNeedsVerify && modVerifyStatus === 'loading') ? 'checking' : forumNeedsVerify && modVerifyStatus === 'done' ? 'denied' : 'unverified'}
-        error={modVerifyError}
-        onRetry={() => runVerifyMod(effectiveFid, true)}
-        onBackToFeed={() => (tab.section = 'feed')}
-      />
+    {#if requestedModSection}
+      <section class="mx-auto max-w-4xl max-md:px-3.5" aria-labelledby={`forum-mod-title-${tab.id}`}>
+        <header class="sticky top-0 z-20 border-b border-line bg-bg/95 py-3 backdrop-blur-md max-md:bg-panel/95 max-md:pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
+          <button type="button" class="btn btn-quiet min-h-9 max-w-full gap-1.5 px-2 text-sm" onclick={backToFeed}>
+            <ArrowLeft size={16} class="shrink-0" />
+            <span class="truncate">返回 {forumTitle(displayFname)}</span>
+          </button>
+          <h1 id={`forum-mod-title-${tab.id}`} class="mt-2 mb-3 px-2 text-lg font-semibold text-ink">本吧吧务管理</h1>
+          {#if managed}
+            <div class="flex flex-wrap items-center gap-2">
+              <Segmented value={section} label="吧务管理分区" options={sections} onchange={(value) => (tab.section = value)} />
+              <button type="button" class="btn btn-quiet min-h-9 gap-1 px-2 text-xs" aria-haspopup="menu" onclick={openModerationMenu}>
+                <Ellipsis size={15} />
+                {additionalSection?.label ?? '更多'}
+              </button>
+            </div>
+          {/if}
+        </header>
+        <div class="mt-3 rounded-xl border border-line bg-panel p-4 max-md:p-3">
+          {#if showModGate}
+            <ForumModGate
+              status={!data.forums.loaded || (forumNeedsVerify && modVerifyStatus === 'loading') ? 'checking' : forumNeedsVerify && modVerifyStatus === 'done' ? 'denied' : 'unverified'}
+              error={modVerifyError}
+              onRetry={() => runVerifyMod(effectiveFid, true)}
+              onBackToFeed={backToFeed}
+            />
+          {:else if forum}
+            {#if section === 'keywords'}
+              <LazyView loader={loadForumKeywords} props={{ fid: forum.fid, fname: forum.fname, reload: refreshTick }} fallback="loading" />
+            {:else if section === 'blocks'}
+              <LazyView loader={loadForumBlocks} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
+            {:else if section === 'appeals'}
+              <LazyView loader={loadForumAppeals} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
+            {:else if section === 'logs'}
+              <LazyView loader={loadForumLogs} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
+            {:else if section === 'patrol'}
+              <LazyView loader={loadForumPatrol} props={{ forum }} fallback="loading" />
+            {:else}
+              <LazyView loader={loadForumMoreAdmin} props={{ forum, reload: refreshTick }} fallback="loading" />
+            {/if}
+          {/if}
+        </div>
+      </section>
     {:else}
       <ForumHeroHeader
         fid={tab.fid}
@@ -408,6 +463,8 @@
         {forumMetaParts}
         {userLevel}
         {managed}
+        {pendingAppeals}
+        onOpenModeration={() => (tab.section = pendingAppeals > 0 ? 'appeals' : 'blocks')}
         {isFollowed}
         {localFollowed}
         {followLoading}
@@ -423,13 +480,10 @@
         onRemove={(f) => void remove(f)}
       />
 
-      <!-- 桌面双栏容器：左侧主帖子/管理流，右侧固定信息与管理卡片 -->
+      <!-- 桌面双栏容器：左侧帖子流，右侧固定信息与管理卡片 -->
       <div class="flex items-start gap-4 max-md:block">
         <div class="min-w-0 flex-1 overflow-x-clip rounded-xl border border-line bg-panel px-5 pb-4 max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:px-3.5 max-md:pb-2">
           <ForumSectionBar
-            {showModTabs}
-            {section}
-            {sections}
             {goodOnly}
             {isHotTab}
             {isLatestTab}
@@ -437,7 +491,6 @@
             {sort}
             {goodClassifies}
             {goodClassId}
-            onSelectSection={(v) => (tab.section = v as ForumSection)}
             onSelectGoodTab={selectGoodTab}
             onSelectHotTab={selectHotTab}
             onSelectLatestTab={selectLatestTab}
@@ -454,48 +507,30 @@
             }}
           />
 
-          <div class={section === 'feed' ? '' : 'pt-4'}>
-            {#if section === 'feed'}
-              <Feed
-                fid={tab.fid}
-                fname={effectiveFname}
-                {sort}
-                {goodOnly}
-                cid={goodClassId}
-                tabId={activeNavTab?.tab_id ?? 0}
-                tabType={activeNavTab?.tab_type ?? 0}
-                tabName={activeNavTab?.tab_name ?? ''}
-                isGeneralTab={Boolean(activeNavTab?.is_general_tab)}
-                reload={refreshTick}
-                {scroller}
-                onmeta={(m) => {
-                  feedMeta = m;
-                  if (m.good_classifies?.length) goodClassifies = m.good_classifies;
-                  if (m.nav_tabs?.length) navTabs = m.nav_tabs;
-                  if (m.user_level) userLevel = m.user_level;
-                }}
-                onresolved={(resolvedFid, resolvedFname) => {
-                  if (tab.fid <= 0 && resolvedFid > 0) {
-                    workspace.resolveForumTabFid(tab.id, resolvedFid, resolvedFname);
-                  }
-                }}
-              />
-            {:else if forum && showModTabs}
-              {#if section === 'keywords'}
-                <LazyView loader={loadForumKeywords} props={{ fid: forum.fid, fname: forum.fname, reload: refreshTick }} fallback="loading" />
-              {:else if section === 'blocks'}
-                <LazyView loader={loadForumBlocks} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
-              {:else if section === 'appeals'}
-                <LazyView loader={loadForumAppeals} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
-              {:else if section === 'logs'}
-                <LazyView loader={loadForumLogs} props={{ fid: forum.fid, reload: refreshTick }} fallback="loading" />
-              {:else if section === 'patrol'}
-                <LazyView loader={loadForumPatrol} props={{ forum }} fallback="loading" />
-              {:else}
-                <LazyView loader={loadForumMoreAdmin} props={{ forum, reload: refreshTick }} fallback="loading" />
-              {/if}
-            {/if}
-          </div>
+          <Feed
+            fid={tab.fid}
+            fname={effectiveFname}
+            {sort}
+            {goodOnly}
+            cid={goodClassId}
+            tabId={activeNavTab?.tab_id ?? 0}
+            tabType={activeNavTab?.tab_type ?? 0}
+            tabName={activeNavTab?.tab_name ?? ''}
+            isGeneralTab={Boolean(activeNavTab?.is_general_tab)}
+            reload={refreshTick}
+            {scroller}
+            onmeta={(m) => {
+              feedMeta = m;
+              if (m.good_classifies?.length) goodClassifies = m.good_classifies;
+              if (m.nav_tabs?.length) navTabs = m.nav_tabs;
+              if (m.user_level) userLevel = m.user_level;
+            }}
+            onresolved={(resolvedFid, resolvedFname) => {
+              if (tab.fid <= 0 && resolvedFid > 0) {
+                workspace.resolveForumTabFid(tab.id, resolvedFid, resolvedFname);
+              }
+            }}
+          />
         </div>
 
         <ForumInfoRail

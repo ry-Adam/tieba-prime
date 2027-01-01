@@ -92,7 +92,7 @@
     { key: 'fast_filter_provider_id', label: '巡检初筛', tip: '巡检新帖时的第一轮判断，建议选低价、响应快的模型' },
     { key: 'deep_review_provider_id', label: '疑难复判', tip: '复核初筛存疑的内容，建议选能力更强的模型' },
     { key: 'vision_provider_id', label: '图片识别' },
-    { key: 'fallback_provider_id', label: '出错顶替' },
+    { key: 'fallback_provider_id', label: '备用模型' },
   ];
 
   const openCreate = () => {
@@ -176,7 +176,7 @@
   async function remove(id: string, name: string) {
     const { ok } = await ui.ask({
       title: `删除模型「${name}」？`,
-      body: '用到它的分工会改用备用模型。',
+      body: '已分配给它的场景将改用备用模型。',
       okLabel: '删除',
       danger: true,
     });
@@ -206,7 +206,7 @@
     <State compact loading />
   {:else if !data.providers.value.length}
     <div class="card">
-      <State compact text="接入一个模型后，AI 助手和智能判断就能工作了">
+      <State compact text="暂未添加模型，添加后即可使用 AI 助手与自动巡检">
         <button class="btn btn-primary" onclick={openCreate}><Plus size={14} />添加模型</button>
       </State>
     </div>
@@ -299,14 +299,14 @@
     </div>
   {/snippet}
   {#if data.providers.value.length > 0}
-    <Section title="按场景分工">
+    <Section title="模型分配">
       {@render routingCard()}
     </Section>
   {:else}
     <details class="group mb-10">
       <summary class="flex cursor-pointer list-none items-center gap-2 py-1 text-sm font-medium text-ink-2 hover:text-ink">
         <span class="inline-block text-xs text-ink-3 transition-transform group-open:rotate-90">▸</span>
-        按场景分工
+        模型分配
       </summary>
       <div class="mt-3">{@render routingCard()}</div>
     </details>
@@ -314,7 +314,7 @@
 {/if}
 
 {#if cacheStats}
-  <Section title="今日用量与省流">
+  <Section title="今日用量与缓存">
     <div class="card flex flex-col gap-4 p-4">
       <div>
         <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -337,19 +337,19 @@
       <div class="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
         <div class="rounded-lg bg-sunken px-3 py-2.5">
           <p class="flex items-center gap-1.5 text-xs text-ink-3">
-            <span>规则复用省流</span>
-            <InfoTip text="同一套吧规说明自动复用，减少模型重复计费" label="规则复用省流说明" />
+            <span>提示词缓存</span>
+            <InfoTip text="重复的吧规与系统提示自动命中缓存，减少重复计费" label="提示词缓存说明" />
           </p>
           <p class="mt-1 text-lg font-semibold tabular-nums">{rateText(cacheStats.prompt_cache_hit_rate)}</p>
-          <p class="mt-0.5 text-xs text-ink-3 tabular-nums">复用 {countText(cacheStats.cached_input_tokens)} 字</p>
+          <p class="mt-0.5 text-xs text-ink-3 tabular-nums">缓存命中 {countText(cacheStats.cached_input_tokens)}</p>
         </div>
         <div class="rounded-lg bg-sunken px-3 py-2.5">
           <p class="flex items-center gap-1.5 text-xs text-ink-3">
-            <span>重复帖免复判</span>
-            <InfoTip text="遇到一模一样的广告或复读内容直接沿用上次结论，不再重复调模型" label="重复帖免复判说明" />
+            <span>判定结果缓存</span>
+            <InfoTip text="遇到完全重复的内容时直接复用已有判定，不再重复调用模型" label="判定结果缓存说明" />
           </p>
           <p class="mt-1 text-lg font-semibold tabular-nums">{rateText(cacheStats.decision_cache_hit_rate)}</p>
-          <p class="mt-0.5 text-xs text-ink-3 tabular-nums">省去模型 {countText(cacheStats.decision_cache_hits)} 次</p>
+          <p class="mt-0.5 text-xs text-ink-3 tabular-nums">命中 {countText(cacheStats.decision_cache_hits)} 次</p>
         </div>
         <div class="rounded-lg bg-sunken px-3 py-2.5">
           <p class="text-xs text-ink-3">贴吧内容缓存</p>

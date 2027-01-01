@@ -125,3 +125,9 @@ export function isValidArchivedThread(
     archived.detail.posts.length > 0
   );
 }
+
+/** 记下当前滚动位置；返回的函数回答「之后滚动位置是否被挪动过」 */
+export function watchScrollMoved(getScroller: () => { scrollTop: number } | undefined): () => boolean {
+  const start = getScroller()?.scrollTop ?? 0;
+  return () => Math.abs((getScroller()?.scrollTop ?? start) - start) > 1;
+}

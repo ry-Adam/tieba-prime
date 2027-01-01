@@ -1,7 +1,7 @@
 ---
-name: 问题反馈 (Bug Report)
+name: 问题反馈
 about: 反馈异常、崩溃或显示错误
-title: "[Bug] "
+title: "[问题] "
 labels: bug
 assignees: ""
 ---

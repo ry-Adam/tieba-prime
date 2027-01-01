@@ -8,12 +8,13 @@ import ShieldCheck from 'lucide-svelte/icons/shield-check';
 import ThumbsUp from 'lucide-svelte/icons/thumbs-up';
 import UserPlus from 'lucide-svelte/icons/user-plus';
 import { errorText } from '$lib/api';
+import type { NoticeKey } from '$lib/stores/notice-read-state';
 import type { Forum, OfficialNoticeItem, TiebaAgreeItem } from '$lib/types';
 import { formatClock, toDate } from '$lib/utils/format';
 
 export type Notice = OfficialNoticeItem;
 export type FeedKey = 'agree' | 'replies' | 'mentions' | 'fans';
-export type NoticeKey = 'official' | 'bazhu' | 'broadcast' | 'feedback';
+export type { NoticeKey };
 export type Category = FeedKey | NoticeKey | 'private';
 
 /** 超过这个时间再打开页面，自动静默补拉一次 */
@@ -118,8 +119,6 @@ export const INTERACTIONS: FeedKey[] = ['agree', 'replies', 'mentions', 'fans'];
 export const isFeed = (key: Category): key is FeedKey =>
   key === 'agree' || key === 'replies' || key === 'mentions' || key === 'fans';
 
-export const noticeSeenKey = (n: Notice) => (n.id.startsWith('local:') ? `${n.id}|${n.content}` : n.id);
-
 export function readSeen(scope: string): Record<string, string> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(`tp.msgSeen.${scope}`) ?? '{}');
@@ -135,66 +134,6 @@ export function writeSeen(scope: string, next: Record<string, string>) {
   } catch {
     // 忽略无痕模式或配额限制
   }
-}
-
-export function readSeenNotices(scope: string): Record<NoticeKey, string[]> {
-  const empty: Record<NoticeKey, string[]> = { official: [], bazhu: [], broadcast: [], feedback: [] };
-  try {
-    const raw = localStorage.getItem(`tp.msgSeen.${scope}.notices`);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        const obj = parsed as Record<string, unknown>;
-        return {
-          official: Array.isArray(obj.official) ? obj.official.filter((x): x is string => typeof x === 'string') : [],
-          bazhu: Array.isArray(obj.bazhu) ? obj.bazhu.filter((x): x is string => typeof x === 'string') : [],
-          broadcast: Array.isArray(obj.broadcast) ? obj.broadcast.filter((x): x is string => typeof x === 'string') : [],
-          feedback: Array.isArray(obj.feedback) ? obj.feedback.filter((x): x is string => typeof x === 'string') : [],
-        };
-      }
-    }
-    const parsed: unknown = JSON.parse(localStorage.getItem(`tp.msgSeen.${scope}.official`) ?? '[]');
-    if (Array.isArray(parsed)) {
-      empty.official = parsed.filter((x): x is string => typeof x === 'string');
-    }
-  } catch {
-    // ignore
-  }
-  return empty;
-}
-
-export function writeSeenNotices(scope: string, next: Record<NoticeKey, string[]>) {
-  try {
-    localStorage.setItem(`tp.msgSeen.${scope}.notices`, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
-}
-
-export function readSeenAppealsSig(scope: string): string {
-  try {
-    return localStorage.getItem(`tp.msgSeen.${scope}.appealsSig`) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-export function writeSeenAppealsSig(scope: string, sig: string) {
-  try {
-    localStorage.setItem(`tp.msgSeen.${scope}.appealsSig`, sig);
-  } catch {
-    // ignore
-  }
-}
-
-export function computeAppealsSig(
-  reminders: Array<{ fid: number; pending_appeals: number | null }>,
-): string {
-  return reminders
-    .filter((f) => (f.pending_appeals ?? 0) > 0)
-    .map((f) => `${f.fid}:${f.pending_appeals ?? 0}`)
-    .sort()
-    .join(',');
 }
 
 export function agreeActionLabel(item: TiebaAgreeItem): string {

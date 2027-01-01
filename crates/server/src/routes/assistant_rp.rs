@@ -278,37 +278,64 @@ async fn upgrade_builtin_kurisu_lore(state: &AppState) -> Result<(), ApiError> {
         .map(|e| (e.id.clone(), e))
         .collect();
     let builtin = tieba_prime_engine::builtin_kurisu_lore_entries();
-    let outdated = builtin.iter().any(|b| !existing.contains_key(&b.id))
-        || existing
-            .get("kurisu-001")
-            .is_some_and(|e| {
-                !e.prevent_recursion
-                    || (!e.user_modified
-                        && builtin.iter().any(|b| b.id == e.id && b.content != e.content))
-            });
-    if !outdated {
-        return Ok(());
+    let outdated = builtin.iter().any(|b| match existing.get(&b.id) {
+        None => true,
+        Some(e) => {
+            !e.prevent_recursion
+                || (!e.user_modified && (e.content != b.content || e.title != b.title))
+        }
+    });
+    if outdated {
+        let refreshed: Vec<LoreEntry> = builtin
+            .into_iter()
+            .filter(|b| existing.get(&b.id).is_none_or(|e| !e.user_modified))
+            .collect();
+        if !refreshed.is_empty() {
+            state.store.import_rules_atomic(&[], &refreshed, &[]).await?;
+        }
+        if let Some(mut meta) = state
+            .store
+            .get_rp_lore_pack(BUILTIN_KURISU_LORE_PACK_ID)
+            .await?
+        {
+            let current = tieba_prime_engine::builtin_kurisu_lore_pack_meta();
+            meta.name = current.name;
+            meta.description = current.description;
+            if meta.token_budget < current.token_budget {
+                meta.token_budget = current.token_budget;
+            }
+            meta.updated_at = Utc::now().timestamp();
+            state.store.upsert_rp_lore_pack(&meta).await?;
+        }
+        state.clear_decision_caches();
     }
-    let refreshed: Vec<LoreEntry> = builtin
-        .into_iter()
-        .filter(|b| existing.get(&b.id).is_none_or(|e| !e.user_modified))
-        .collect();
-    if refreshed.is_empty() {
-        return Ok(());
-    }
-    state.store.import_rules_atomic(&[], &refreshed, &[]).await?;
-    if let Some(mut meta) = state
+    if let Some(mut card) = state
         .store
-        .get_rp_lore_pack(BUILTIN_KURISU_LORE_PACK_ID)
+        .get_rp_character(BUILTIN_KURISU_CHARACTER_ID)
         .await?
+        && (card.post_history_instructions.contains("落笔前快速核对")
+            || card.post_history_instructions.contains("禁止写")
+            || card.post_history_instructions.contains("把屏幕那头一个活人的即时反应写出来")
+            || card.post_history_instructions.contains("写 Amadeus 剧场")
+            || card.system_prompt.contains("1. 用具体措辞")
+            || card.system_prompt.contains("以 Amadeus 视觉小说")
+            || card.scenario.contains("就像认识的损友在聊天框里随口接话")
+            || card.scenario.contains("Amadeus 终端视窗"))
     {
-        let current = tieba_prime_engine::builtin_kurisu_lore_pack_meta();
-        meta.name = current.name;
-        meta.description = current.description;
-        meta.updated_at = Utc::now().timestamp();
-        state.store.upsert_rp_lore_pack(&meta).await?;
+        let fresh = tieba_prime_engine::builtin_kurisu_character();
+        card.description = fresh.description;
+        card.personality = fresh.personality;
+        card.scenario = fresh.scenario;
+        card.first_mes = fresh.first_mes;
+        card.alternate_greetings = fresh.alternate_greetings;
+        card.mes_example = fresh.mes_example;
+        card.system_prompt = fresh.system_prompt;
+        card.post_history_instructions = fresh.post_history_instructions;
+        card.creator_notes = fresh.creator_notes;
+        card.updated_at = Utc::now().timestamp();
+        state.store.upsert_rp_character(&card).await?;
+        state.clear_decision_caches();
     }
-    state.clear_decision_caches();
     Ok(())
 }
 
@@ -521,6 +548,9 @@ pub(super) async fn load_rp_chat_bundle(
         .unwrap_or(&cfg.default_character_id);
     let character = resolve_default_character(&characters, target_char_id).cloned();
 
+    let is_custom_rp_char = character
+        .as_ref()
+        .is_some_and(|c| c.id != DEFAULT_ASSISTANT_CHARACTER_ID);
     let target_preset_id = session_rp
         .preset_id
         .as_deref()
@@ -529,8 +559,13 @@ pub(super) async fn load_rp_chat_bundle(
             character
                 .as_ref()
                 .and_then(|c| c.default_preset_id.as_deref())
+                .filter(|s| !s.trim().is_empty())
         })
-        .unwrap_or(DEFAULT_ASSISTANT_PRESET_ID);
+        .unwrap_or(if is_custom_rp_char {
+            "builtin-immersive-rp"
+        } else {
+            DEFAULT_ASSISTANT_PRESET_ID
+        });
     let preset = presets
         .iter()
         .find(|p| p.id == target_preset_id)

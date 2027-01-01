@@ -253,10 +253,21 @@ impl AssistantOrchestrator {
                 }
             }
             let mut msgs = assembled.messages;
-            if !user_image_parts.is_empty()
-                && let Some(last_user) = msgs.iter_mut().rev().find(|m| m.role == "user")
-            {
-                last_user.images = user_image_parts;
+            if !user_image_parts.is_empty() {
+                let latest_user_text = chat_pairs
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| r == "user")
+                    .map(|(_, c)| c.as_str());
+                let target_idx = latest_user_text
+                    .and_then(|txt| {
+                        msgs.iter()
+                            .rposition(|m| m.role == "user" && m.content == txt)
+                    })
+                    .or_else(|| msgs.iter().rposition(|m| m.role == "user"));
+                if let Some(idx) = target_idx {
+                    msgs[idx].images = user_image_parts;
+                }
             }
             let trig = assembled.triggered_lore;
             // 按预设开关（tiebaTools / rpBuilder）与钳制后的有效权限暴露工具表

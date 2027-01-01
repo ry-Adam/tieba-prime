@@ -1,10 +1,10 @@
-# 贡献指南 (Contributing Guide)
+# 贡献指南
 
 欢迎为 **贴吧 Prime (Tieba Prime)** 提交 Issue、改进文档或贡献代码。
 
 ## 1. 本地环境准备
 
-- **Rust**：1.85+（Edition 2024），建议同时安装 `rustfmt` 与 `clippy`
+- **Rust**：1.88+（Edition 2024），建议同时安装 `rustfmt` 与 `clippy`
 - **Node.js**：22+
 - **pnpm**：10+
 - **系统依赖**：无需 OpenSSL 开发库，项目使用纯 Rust `rustls` TLS 栈

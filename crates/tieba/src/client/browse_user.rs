@@ -536,6 +536,62 @@ impl RealTiebaClient {
         Ok(panel)
     }
 
+    pub(super) async fn lookup_user_portrait_impl(
+        &self,
+        user_id: i64,
+        user_name: &str,
+        b: &str,
+    ) -> Result<Option<String>> {
+        let name = user_name.trim();
+        // 主资料请求失败且面板也没查到时回传错误，避免调用方把瞬时故障当作“确实没有”长期缓存。
+        let mut profile_error = None;
+        if user_id > 0 {
+            // 直接按 uid 请求主资料；不能走 `lookup`，纯数字会先被当作贴吧号而查到别人。
+            let result: Result<w::Profile> = self
+                .proto(
+                    "/c/u/user/profile",
+                    303012,
+                    w::ProfileReq {
+                        common: common(b, VERSION),
+                        uid: user_id,
+                        friend_uid_portrait: String::new(),
+                        page: 1,
+                        need_post_count: 0,
+                    },
+                )
+                .await;
+            match result {
+                Ok(r) if r.user.id == user_id => {
+                    let portrait = parse::clean_portrait(&r.user.portrait);
+                    if !portrait.is_empty() {
+                        return Ok(Some(portrait));
+                    }
+                }
+                Err(e) => profile_error = Some(e),
+                _ => {}
+            }
+        }
+        if name.is_empty() {
+            return profile_error.map_or(Ok(None), Err);
+        }
+        self.wait_read().await;
+        let req = self
+            .http
+            .get(format!("{WEB}/home/get/panel"))
+            .query(&[("un", name)]);
+        let req = if b.is_empty() {
+            req
+        } else {
+            self.web(req, b, None)?
+        };
+        let data = json(req).await?;
+        let portrait = parse::clean_portrait(&string(&data["data"]["portrait"]));
+        if portrait.is_empty() {
+            return profile_error.map_or(Ok(None), Err);
+        }
+        Ok(Some(portrait))
+    }
+
     pub(super) async fn lookup_user_name_by_tieba_uid_impl(
         &self,
         tieba_uid: i64,

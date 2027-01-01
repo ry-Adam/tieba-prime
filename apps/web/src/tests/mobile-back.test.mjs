@@ -320,3 +320,31 @@ test('安卓 Tauri 容器尚未注入原生标志时也能同步识别并禁止�
     globalThis.history = prevHistory;
   }
 });
+
+test('消息和工作台直达吧务子页，系统返回先回本吧帖子页', () => {
+  for (const [page, section] of [['messages', 'appeals'], ['modhub', 'blocks']]) {
+    workspace.openPage(page);
+    workspace.openForum(7, '贴吧A', section);
+    assert.equal(workspace.active.section, section);
+    assert.equal(workspace.inForumModeration, true);
+    backTo('forum:7');
+    assert.equal(workspace.active.section, 'feed');
+    assert.equal(workspace.inForumModeration, false);
+    backTo(`page:${page}`);
+  }
+});
+
+test('浏览器返回将吧务子页退回本吧帖子页', ({ stack }) => {
+  window.__tiebaPrimeNativeBack = false;
+  globalThis.history = {
+    state: null,
+    pushState(state) { this.state = state; },
+  };
+  workspace.openForum(7, '贴吧A', 'blocks');
+  stack.sync();
+  assert.equal(history.state.tiebaPrimeBack, true);
+  history.state = null;
+  window.dispatchEvent(new Event('popstate'));
+  assert.equal(workspace.activeId, 'forum:7');
+  assert.equal(workspace.active.section, 'feed');
+});

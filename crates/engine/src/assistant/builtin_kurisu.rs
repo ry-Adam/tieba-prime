@@ -49,10 +49,10 @@ pub fn builtin_kurisu_character() -> RpCharacterCard {
 pub fn builtin_kurisu_lore_pack_meta() -> RpLorePackMeta {
     RpLorePackMeta {
         pack_id: BUILTIN_KURISU_LORE_PACK_ID.to_string(),
-        name: "牧濑红莉栖 · 记忆与情境库 (332条)".to_string(),
-        description: "Amadeus 牧濑红莉栖非百科化高粒度世界书（含 330 条记忆/关系/科学/情境条目与 2 条 @D0 现世记忆诚实及反戏剧化锚点）".to_string(),
+        name: "牧濑红莉栖 · 因果人设与声口记忆库 (332条)".to_string(),
+        description: "Amadeus 牧濑红莉栖非百科化高粒度世界书（含核心因果人设、纯语言文本声口范例、327 条记忆/情境条目与 2 条 @D0 纯语言锚点）".to_string(),
         scan_depth: 4,
-        token_budget: 1800,
+        token_budget: 4500,
         recursive_scanning: true,
         fuzzy_mode: LoreFuzzyMode::LocalBm25,
         fuzzy_top_k: 2,

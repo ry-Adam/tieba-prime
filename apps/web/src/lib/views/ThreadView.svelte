@@ -25,6 +25,7 @@
     isEditable,
     isValidArchivedThread,
     type OfflineSnapshotMeta,
+    watchScrollMoved,
   } from '$lib/components/thread/thread-helpers';
   import { ThreadReplyController } from '$lib/components/thread/thread-reply.svelte';
   import { resolveOpDisplay } from '$lib/components/thread/thread-seed';
@@ -160,6 +161,8 @@
   async function load(next: number, top = true, locatePid?: number) {
     const mine = ++seq;
     let painted = false;
+    // 等网络期间读者自己滚动过，回包后就保持当前位置，不再回顶
+    const scrollMoved = watchScrollMoved(() => scroller);
     wantKey = viewKey(next);
     if (!locatePid && sort === 'asc' && wantKey !== shownKey) {
       const cached = swrCache.getThread(tab.tid, next, lzOnly);
@@ -184,6 +187,8 @@
       const result = await api.thread(tab.tid, { fid: tab.fid, page: next, lzOnly, sort, locatePid });
       if (mine !== seq) return;
       offlineSnapshot = null;
+      // 必须在替换内容之前判断，否则新内容引起的滚动变化会被算成读者操作
+      const toTop = top && !painted && !scrollMoved();
       if (!lzOnly) fullReplyNum = result.thread.reply_num;
       detail = result;
       page = result.page || next;
@@ -203,7 +208,7 @@
         });
       }
       await tick();
-      if (top && !painted) scroller?.scrollTo(0, 0);
+      if (toTop && mine === seq) scroller?.scrollTo(0, 0);
       return true;
     } catch (e) {
       if (mine !== seq) return false;
@@ -214,6 +219,7 @@
           const archived = await api.getArchivedThread(tab.tid, { page: next, lz_only: lzOnly });
           if (mine !== seq) return false;
           if (isValidArchivedThread(archived, tab.tid)) {
+            const toTop = top && !painted && !scrollMoved();
             detail = archived.detail;
             page = archived.detail.page || next;
             shownKey = wantKey = viewKey(page);
@@ -226,7 +232,7 @@
             };
             error = null;
             await tick();
-            if (top && !painted) scroller?.scrollTo(0, 0);
+            if (toTop && mine === seq) scroller?.scrollTo(0, 0);
             return true;
           }
         } catch {
@@ -293,8 +299,10 @@
     } else ui.toast('没有定位到那一楼，可能已被删除或在其他页');
   }
 
+  // 收成字符串：标签对象的其他字段更新时不重新加载、不动滚动位置
+  const navKey = $derived(`${tab.tid}:${tab.jump}:${tab.seeLz}:${tab.cid}`);
   $effect(() => {
-    void [tab.tid, tab.jump, tab.seeLz, tab.cid];
+    void navKey;
     untrack(() => {
       if (tab.seeLz !== undefined) lzOnly = tab.seeLz;
       if (tab.pid || tab.cid) {

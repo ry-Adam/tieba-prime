@@ -1,7 +1,7 @@
 ---
-name: 功能建议 (Feature Request)
+name: 功能建议
 about: 提出新功能想法或体验改进建议
-title: "[Feature] "
+title: "[建议] "
 labels: enhancement
 assignees: ""
 ---

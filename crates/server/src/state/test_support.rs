@@ -13,11 +13,25 @@ pub(crate) struct W1cMockGateway {
     pub unfollowed: std::sync::Mutex<Vec<i64>>,
     pub user_posts: std::sync::Mutex<Vec<ContentSnapshot>>,
     pub follow_forums: std::sync::Mutex<Vec<Forum>>,
+    /// `lookup_user_portrait` 收到过的 uid；uid 666 固定返回错误
+    pub portrait_lookups: std::sync::Mutex<Vec<i64>>,
 }
 
 #[cfg(test)]
 #[async_trait::async_trait]
 impl TiebaGateway for W1cMockGateway {
+    async fn lookup_user_portrait(
+        &self,
+        user_id: i64,
+        _user_name: &str,
+        _bduss: &str,
+    ) -> tieba_prime_tieba::Result<Option<String>> {
+        self.portrait_lookups.lock().unwrap().push(user_id);
+        if user_id == 666 {
+            return Err(TiebaError::Protocol("portrait"));
+        }
+        Ok(Some(format!("tb.1.p{user_id}")))
+    }
     async fn qr_login_start(&self) -> tieba_prime_tieba::Result<QrLoginSession> {
         Err(TiebaError::Protocol("unused"))
     }

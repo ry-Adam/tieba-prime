@@ -1,6 +1,5 @@
 <script lang="ts">
   import ArrowUpRight from 'lucide-svelte/icons/arrow-up-right';
-  import BookOpen from 'lucide-svelte/icons/book-open';
   import Check from 'lucide-svelte/icons/check';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
@@ -20,7 +19,7 @@
   import type { DeepLinkCard } from '$lib/types';
   import { parseAssistantThinking, type ThinkingDisplay } from '$lib/utils/assistant-thinking';
   import { uniqueKey } from '$lib/utils/dedupe';
-  import { applyAiDisplayCleaners, triggeredLoreBadge } from '../ai/rp-display';
+  import { applyAiDisplayCleaners } from '../ai/rp-display';
   import ConfirmCard from './ConfirmCard.svelte';
   import MarkdownText from './MarkdownText.svelte';
   import ToolTraceGroup from './ToolTraceGroup.svelte';
@@ -65,7 +64,6 @@
   let editDraft = $state('');
   let editBusy = $state(false);
   let confirmDeleteId = $state<string | null>(null);
-  let expandedLoreId = $state<string | null>(null);
 
   function startEdit(id: string, content: string) {
     confirmDeleteId = null;
@@ -201,8 +199,6 @@
         ? message.swipe_index
         : Math.max(0, swipeCount - 1),
     )}
-    {const triggeredLore = $derived(Array.isArray(message.triggered_lore) ? message.triggered_lore : [])}
-    {const loreExpanded = $derived(expandedLoreId === message.id)}
     <div class="group/msg mb-5 space-y-2">
       {#if thinkingDisplay !== 'hidden' && reply.thinking}
         {#key thinkingDisplay}
@@ -244,39 +240,6 @@
           <MarkdownText content={displayContent} />
           {#if isStreaming}
             <span class="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-accent/80 align-middle" aria-hidden="true"></span>
-          {/if}
-        </div>
-      {/if}
-
-      {#if triggeredLore.length > 0 && !isStreaming}
-        <div class="space-y-1">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 rounded-full border border-line bg-sunken/70 px-2 py-0.5 text-[11px] text-ink-2 transition hover:border-accent/40 hover:text-ink"
-            aria-expanded={loreExpanded}
-            onclick={() => (expandedLoreId = loreExpanded ? null : message.id)}
-          >
-            <BookOpen size={11} class="shrink-0 text-accent-text" />
-            <span>命中 {triggeredLore.length} 条世界书</span>
-          </button>
-          {#if loreExpanded}
-            <div class="flex flex-wrap gap-1 rounded-lg border border-line bg-sunken/40 p-2">
-              {#each triggeredLore as item, li (uniqueKey(item.entry_id ?? item.id ?? item.title, li))}
-                {const badge = $derived(triggeredLoreBadge(item))}
-                <span
-                  class="inline-flex items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[10px] text-ink-2"
-                  title={badge.detail ? `${badge.label} · ${badge.detail}` : badge.label}
-                >
-                  <span>{badge.dot}</span>
-                  <span>{item.title}</span>
-                  {#if badge.dot === '🟣' || badge.detail}
-                    <span class="rounded px-1 text-[9px] tabular-nums {badge.dot === '🟣' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
-                      {badge.label}{badge.detail ? ` ${badge.detail}` : ''}
-                    </span>
-                  {/if}
-                </span>
-              {/each}
-            </div>
           {/if}
         </div>
       {/if}

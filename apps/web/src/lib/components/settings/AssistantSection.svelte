@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
+  import { api, errorText } from '$lib/api';
   import { assistantRp } from '$lib/stores/assistant-rp.svelte';
   import { data } from '$lib/stores/data.svelte';
   import { ui } from '$lib/stores/ui.svelte';
@@ -61,6 +62,36 @@
   ];
   let persona = $state<string | null>(null);
   let saving = $state(false);
+  let importingCharacter = $state(false);
+  let charImportEl = $state<HTMLInputElement>();
+
+  async function handleImportCharacter(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file || importingCharacter) return;
+    importingCharacter = true;
+    try {
+      const res = await api.rp.importCharacterCard(file);
+      await assistantRp.ensure(true);
+      await saveLocked((current) => {
+        current.default_character_id = res.card.id;
+      });
+      const extras: string[] = [];
+      if (res.imported_lore_count > 0) extras.push(`世界书 ${res.imported_lore_count} 条`);
+      if (res.imported_cleaner_count > 0) extras.push(`正则 ${res.imported_cleaner_count} 条`);
+      ui.toast(
+        extras.length
+          ? `已导入「${res.card.name}」（含${extras.join('、')}）并设为默认角色`
+          : `已导入「${res.card.name}」并设为默认角色`,
+        'success',
+      );
+    } catch (err) {
+      ui.toast(errorText(err), 'danger');
+    } finally {
+      importingCharacter = false;
+    }
+  }
   async function saveLocked(mutate: (config: import('$lib/types').AssistantConfig) => void) {
     if (saving) return;
     saving = true;
@@ -78,7 +109,7 @@
   {#if data.assistant.error}<State text={data.assistant.error} retry={() => data.assistant.load()} />{:else}<State loading />{/if}
 {:else}
   {const permissions = $derived(config.permissions)}
-  <Section title="助手权限" tip="选「需确认」时，助手会先弹出操作确认卡，你点头才执行">
+  <Section title="助手权限" tip="选「需确认」时，助手会先弹出操作确认卡，确认后才执行">
     {#snippet action()}
       {#if !isDefault}<button class="btn btn-quiet" disabled={saving} onclick={() => void saveLocked((c) => Object.assign(c.permissions, DEFAULTS, { read_only_lock: false }))}>恢复默认</button>{/if}
     {/snippet}
@@ -126,6 +157,21 @@
             onchange={(id) => void saveLocked((current) => { current.default_character_id = id; })}
           />
         </div>
+        <input
+          bind:this={charImportEl}
+          type="file"
+          accept="*/*"
+          class="sr-only"
+          onchange={handleImportCharacter}
+        />
+        <button
+          type="button"
+          class="btn btn-primary min-h-[38px] shrink-0"
+          disabled={importingCharacter || saving}
+          onclick={() => charImportEl?.click()}
+        >
+          {importingCharacter ? '导入中…' : '导入角色卡'}
+        </button>
         <button type="button" class="btn min-h-[38px] shrink-0" onclick={() => ui.openAssistantRp({ tab: 'characters', characterId: defaultCharacterId })}>管理角色卡</button>
       </div>
 

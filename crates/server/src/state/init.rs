@@ -123,6 +123,7 @@ impl AppState {
             batch_plans: crate::ops::BatchPlanStore::default(),
             archive_queue,
             user_card_cache: crate::ops::UserCardCache::default(),
+            ban_portraits: crate::ban_portraits::BanPortraitCache::default(),
             user_dossier_cache: crate::ops::UserDossierCache::default(),
             official_notices_cache: crate::ops::OfficialNoticesCache::default(),
             user_search_cache: crate::ops::UserSearchCache::default(),

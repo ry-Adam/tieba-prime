@@ -1,4 +1,4 @@
-name: Release
+name: 多端构建与发布
 
 on:
   push:
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   check-release-meta:
-    name: Release Metadata & Parity Gate
+    name: 发布元数据与一致性门禁
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -35,12 +35,12 @@ jobs:
         run: bash scripts/ci-check-release-meta.sh
 
   ci:
-    name: CI Gate
+    name: CI 门禁
     if: github.event_name == 'push' || inputs.skip_ci != true
     uses: ./.github/workflows/ci.yml
 
   build-linux:
-    name: Build Linux Desktop (${{ matrix.arch }})
+    name: 构建 Linux 桌面端（${{ matrix.arch }}）
     timeout-minutes: 45
     needs: [check-release-meta, ci]
     if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
@@ -216,7 +216,7 @@ jobs:
     timeout-minutes: 45
     needs: [check-release-meta, ci]
     if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
-    name: Build Windows Desktop (${{ matrix.arch }})
+    name: 构建 Windows 桌面端（${{ matrix.arch }}）
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -359,7 +359,7 @@ jobs:
     timeout-minutes: 45
     needs: [check-release-meta, ci]
     if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
-    name: Build macOS Desktop (${{ matrix.arch }})
+    name: 构建 macOS 桌面端（${{ matrix.arch }}）
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -467,7 +467,7 @@ jobs:
     timeout-minutes: 60
     needs: [check-release-meta, ci]
     if: always() && needs.check-release-meta.result == 'success' && (needs.ci.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.skip_ci == true && needs.ci.result == 'skipped'))
-    name: Build Android APK (${{ matrix.arch }})
+    name: 构建 Android APK（${{ matrix.arch }}）
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -722,12 +722,12 @@ jobs:
           if-no-files-found: error
 
   android-emulator:
-    name: Android Emulator Smoke
+    name: Android 模拟器冒烟测试
     if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.skip_ci != true
     uses: ./.github/workflows/android-emulator.yml
 
   docker-build:
-    name: Docker Build (${{ matrix.arch }})
+    name: 构建 Docker 镜像（${{ matrix.arch }}）
     timeout-minutes: 30
     needs: [check-release-meta, ci, build-linux, build-windows, build-macos, build-android, android-emulator]
     if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.check-release-meta.result == 'success' && needs.ci.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.android-emulator.result == 'success'
@@ -810,7 +810,7 @@ jobs:
           retention-days: 1
 
   docker-publish:
-    name: Docker Multi-Arch Build & Push (GHCR)
+    name: 合并并推送多架构 Docker 镜像（GHCR）
     timeout-minutes: 15
     needs: [docker-build]
     if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.docker-build.result == 'success'
@@ -892,7 +892,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish-release:
-    name: Create Draft GitHub Release
+    name: 生成 GitHub 发布草稿
     timeout-minutes: 15
     needs: [check-release-meta, ci, build-linux, build-windows, build-macos, build-android, android-emulator, docker-publish]
     if: always() && github.event_name != 'schedule' && startsWith(github.ref, 'refs/tags/v') && needs.check-release-meta.result == 'success' && needs.ci.result == 'success' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.android-emulator.result == 'success' && needs.docker-publish.result == 'success'
@@ -971,24 +971,24 @@ jobs:
           ]
 
           all_assets = [
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64-Setup.exe", "x64 安装版（推荐）"),
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64.zip", "x64 解压版（解压到固定目录后运行）"),
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-x64-Portable.exe", "x64 单文件便携版（易触发安全软件误报）"),
-              ("Windows Lite", f"TiebaPrime-{ver}-Lite-win-x64.exe", "x64 浏览器轻享单文件"),
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64-Setup.exe", "ARM64 安装版"),
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64.zip", "ARM64 解压版"),
-              ("Windows Desktop", f"TiebaPrime-{ver}-win-arm64-Portable.exe", "ARM64 单文件便携版（易触发安全软件误报）"),
-              ("Windows Lite", f"TiebaPrime-{ver}-Lite-win-arm64.exe", "ARM64 浏览器轻享单文件"),
-              ("macOS Desktop", f"TiebaPrime-{ver}-macos-arm64.dmg", "Apple Silicon (arm64) 桌面端"),
-              ("macOS Desktop", f"TiebaPrime-{ver}-macos-x64.dmg", "Intel (x64) 桌面端"),
-              ("macOS Lite", f"TiebaPrime-{ver}-Lite-macos-arm64.tar.gz", "Apple Silicon (arm64) 浏览器轻享版"),
-              ("macOS Lite", f"TiebaPrime-{ver}-Lite-macos-x64.tar.gz", "Intel (x64) 浏览器轻享版"),
-              ("Linux Desktop", f"TiebaPrime-{ver}-linux-x64.AppImage", "x64 AppImage"),
-              ("Linux Desktop", f"TiebaPrime-{ver}-linux-x64.deb", "x64 Debian/Ubuntu 安装包"),
-              ("Linux Lite", f"TiebaPrime-{ver}-Lite-linux-x64.tar.gz", "x64 浏览器轻享版"),
-              ("Linux Desktop", f"TiebaPrime-{ver}-linux-arm64.AppImage", "ARM64 AppImage"),
-              ("Linux Desktop", f"TiebaPrime-{ver}-linux-arm64.deb", "ARM64 Debian/Ubuntu 安装包"),
-              ("Linux Lite", f"TiebaPrime-{ver}-Lite-linux-arm64.tar.gz", "ARM64 浏览器轻享版"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-x64-Setup.exe", "x64 安装版（推荐）"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-x64.zip", "x64 解压版（解压到固定目录后运行）"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-x64-Portable.exe", "x64 单文件便携版（易触发安全软件误报）"),
+              ("Windows 轻享版", f"TiebaPrime-{ver}-Lite-win-x64.exe", "x64 浏览器轻享单文件"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-arm64-Setup.exe", "ARM64 安装版"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-arm64.zip", "ARM64 解压版"),
+              ("Windows 桌面端", f"TiebaPrime-{ver}-win-arm64-Portable.exe", "ARM64 单文件便携版（易触发安全软件误报）"),
+              ("Windows 轻享版", f"TiebaPrime-{ver}-Lite-win-arm64.exe", "ARM64 浏览器轻享单文件"),
+              ("macOS 桌面端", f"TiebaPrime-{ver}-macos-arm64.dmg", "Apple Silicon (arm64) 桌面端"),
+              ("macOS 桌面端", f"TiebaPrime-{ver}-macos-x64.dmg", "Intel (x64) 桌面端"),
+              ("macOS 轻享版", f"TiebaPrime-{ver}-Lite-macos-arm64.tar.gz", "Apple Silicon (arm64) 浏览器轻享版"),
+              ("macOS 轻享版", f"TiebaPrime-{ver}-Lite-macos-x64.tar.gz", "Intel (x64) 浏览器轻享版"),
+              ("Linux 桌面端", f"TiebaPrime-{ver}-linux-x64.AppImage", "x64 AppImage"),
+              ("Linux 桌面端", f"TiebaPrime-{ver}-linux-x64.deb", "x64 Debian/Ubuntu 安装包"),
+              ("Linux 轻享版", f"TiebaPrime-{ver}-Lite-linux-x64.tar.gz", "x64 浏览器轻享版"),
+              ("Linux 桌面端", f"TiebaPrime-{ver}-linux-arm64.AppImage", "ARM64 AppImage"),
+              ("Linux 桌面端", f"TiebaPrime-{ver}-linux-arm64.deb", "ARM64 Debian/Ubuntu 安装包"),
+              ("Linux 轻享版", f"TiebaPrime-{ver}-Lite-linux-arm64.tar.gz", "ARM64 浏览器轻享版"),
               ("Android", f"TiebaPrime-{ver}-android-arm64.apk", "arm64-v8a（绝大多数现代手机）"),
               ("Android", f"TiebaPrime-{ver}-android-armv7.apk", "armeabi-v7a（旧 32 位设备）"),
               ("Android", f"TiebaPrime-{ver}-android-x86_64.apk", "x86_64（模拟器 / 部分平板）"),

@@ -318,7 +318,7 @@
   <input
     bind:this={fileInputEl}
     type="file"
-    accept=".json,application/json"
+    accept="*/*"
     class="sr-only"
     onchange={handleFilePick}
   />

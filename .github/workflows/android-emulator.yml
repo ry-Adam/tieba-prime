@@ -1,4 +1,4 @@
-name: Android Emulator Tests
+name: Android 模拟器测试
 
 on:
   workflow_call:
@@ -48,7 +48,7 @@ concurrency:
 
 jobs:
   emulator-ui-and-smoke:
-    name: Android Emulator (x86_64 Instrumented + R8 Release Smoke)
+    name: Android 模拟器测试（x86_64 仪器测试 + R8 正式包冒烟）
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

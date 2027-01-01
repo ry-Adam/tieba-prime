@@ -286,11 +286,15 @@ pub(crate) async fn list_blocks_data(
 ) -> ApiResult<Vec<BanListEntry>> {
     let ctx = state.forum_mod_auth(fid, BawuRole::Manager).await?;
     let (bduss, stoken) = ctx.auth_tuple();
-    let items = state
+    let mut items = state
         .tieba
         .get_blocks(bduss, stoken, fid, page)
         .await
         .map_err(|e| crate::routes::forums::map_tieba_read_error("读取封禁名单失败", e))?;
+    state
+        .ban_portraits
+        .fill(state.tieba.as_ref(), bduss, &mut items)
+        .await;
     ok_json(items)
 }
 

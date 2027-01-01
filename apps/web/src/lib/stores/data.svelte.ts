@@ -12,6 +12,7 @@ import type {
   ModerationRemindersSummary,
   NotificationChannel,
   NotificationRoute,
+  OfficialNoticeItem,
   ReviewQueueItem,
   RulePreset,
   SignForumListSnapshot,
@@ -20,6 +21,16 @@ import type {
   UserLocalNote,
 } from '../types';
 import { loadScopedPref, saveScopedPref } from '../utils/storage';
+import {
+  noticeSeenKey,
+  type NoticeKey,
+  readAppealBaseline,
+  readSeenNotices,
+  saveAppealBaseline,
+  unreadBazhuCount,
+  updateAppealBaseline,
+  writeSeenNotices,
+} from './notice-read-state';
 import { events } from './events';
 import { progress } from './progress.svelte';
 import { Resource, upsert } from './resource.svelte';
@@ -210,6 +221,13 @@ class DataStore {
   messageAuthExpired = $state(false);
   messageRateLimited = $state(false);
   messageSummarySeq = 0;
+  notices = $state<OfficialNoticeItem[]>(swrCache.getNotices()?.items ?? []);
+  noticesLoaded = $state(swrCache.getNotices() !== null);
+  noticesLoading = $state(false);
+  noticesError = $state<string | null>(null);
+  #noticesRequest: Promise<void> | null = null;
+  #seenNotices = $state(readSeenNotices(swrCache.scope));
+  #appealBaseline = $state(readAppealBaseline(swrCache.scope));
   moderationReminders = $state<ModerationRemindersSummary | null>(null);
   #remindersAt = 0;
   #remindersSeq = 0;
@@ -221,8 +239,11 @@ class DataStore {
   #verifyModInflight = new Map<string, Promise<Forum | null>>();
   #verifyModDone = new Set<string>();
 
+  readonly unreadBazhu = $derived(unreadBazhuCount(
+    this.notices, this.moderationReminders?.forums ?? [], this.#seenNotices.bazhu, this.#appealBaseline,
+  ));
   readonly unreadMessages = $derived(
-    this.messageSummary.reply_me + this.messageSummary.at_me + Math.max(0, this.messageSummary.unread_bazhu ?? 0),
+    this.messageSummary.reply_me + this.messageSummary.at_me + this.unreadBazhu,
   );
   readonly hasManagedForums = $derived(this.accounts.value.length > 0 && this.managed.length > 0);
   readonly knownPendingAppeals = $derived(
@@ -287,6 +308,51 @@ class DataStore {
     });
   }
 
+  loadNotices(accountId = this.defaultAccount?.id): Promise<void> {
+    if (!accountId || accountId !== swrCache.scope) return Promise.resolve();
+    if (this.#noticesRequest) return this.#noticesRequest;
+    this.noticesLoading = true;
+    this.noticesError = null;
+    const request = api.officialNotices(accountId)
+      .then((page) => {
+        if (this.#noticesRequest !== request) return;
+        this.notices = page.items;
+        this.noticesLoaded = true;
+        swrCache.setNotices(page, accountId);
+      })
+      .catch((error) => {
+        if (this.#noticesRequest === request) this.noticesError = errorText(error);
+      })
+      .finally(() => {
+        if (this.#noticesRequest !== request) return;
+        this.#noticesRequest = null;
+        this.noticesLoading = false;
+      });
+    this.#noticesRequest = request;
+    return request;
+  }
+
+  seenNoticeKeys(key: NoticeKey): string[] {
+    return this.#seenNotices[key];
+  }
+
+  markNoticesSeen(key: NoticeKey, notices: OfficialNoticeItem[]): void {
+    const scope = swrCache.scope;
+    const previous = this.#seenNotices[key];
+    const seen = new Set(previous);
+    const unreadKeys = notices.map(noticeSeenKey).filter((id) => !seen.has(id));
+    if (unreadKeys.length > 0) {
+      this.#seenNotices = { ...this.#seenNotices, [key]: [...new Set([...previous, ...unreadKeys])].slice(-300) };
+      writeSeenNotices(scope, this.#seenNotices);
+    }
+    if (key === 'bazhu') {
+      this.#appealBaseline = updateAppealBaseline(
+        this.#appealBaseline, this.moderationReminders?.forums ?? [], true,
+      );
+      saveAppealBaseline(scope, this.#appealBaseline);
+    }
+  }
+
   async loadMessageSummary(opts?: { forceRefresh?: boolean; accountId?: string }): Promise<void> {
     if (!this.accounts.value.length) {
       this.resetMessages();
@@ -295,6 +361,7 @@ class DataStore {
     const seq = ++this.messageSummarySeq;
     const accountId = opts?.accountId ?? this.defaultAccount?.id;
     const expectedScope = accountId ?? swrCache.scope;
+    void this.loadNotices(accountId);
     try {
       const summary = await api.messageSummary({ accountId, forceRefresh: opts?.forceRefresh });
       if (seq !== this.messageSummarySeq) return;
@@ -325,6 +392,11 @@ class DataStore {
 
   resetMessages(): void {
     this.messageSummarySeq++;
+    this.#noticesRequest = null;
+    this.notices = [];
+    this.noticesLoaded = false;
+    this.noticesLoading = false;
+    this.noticesError = null;
     this.messageSummary = emptyMessageSummary();
     this.messageSummaryLoaded = false;
     this.messageSummaryError = null;
@@ -334,6 +406,12 @@ class DataStore {
   }
 
   #hydrateMessageSummary(): void {
+    const scope = swrCache.scope;
+    const notices = swrCache.getNotices();
+    this.#seenNotices = readSeenNotices(scope);
+    this.#appealBaseline = readAppealBaseline(scope);
+    this.notices = notices?.items ?? [];
+    this.noticesLoaded = notices !== null;
     const cached = swrCache.getMessageSummary();
     if (!cached) return;
     this.messageSummary = cached;
@@ -372,6 +450,8 @@ class DataStore {
         return;
       }
       this.moderationReminders = res;
+      this.#appealBaseline = updateAppealBaseline(this.#appealBaseline, res.forums);
+      saveAppealBaseline(swrCache.scope, this.#appealBaseline);
       this.#remindersAt = Date.now();
     } catch {
       // 官方申诉待办静默降级，绝不伪造 0 或弹出报错轰炸
@@ -499,6 +579,7 @@ class DataStore {
     this.#msgTimer = setTimeout(() => {
       this.#msgTimer = null;
       if (document.visibilityState === 'visible' && this.accounts.value.length > 0 && !this.messageAuthExpired && !this.messageRateLimited) {
+        if (this.hasManagedForums) void this.refreshModerationReminders(false);
         void this.loadMessageSummary().finally(() => this.#scheduleMessagePoll());
       }
     }, delay);

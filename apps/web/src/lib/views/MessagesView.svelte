@@ -5,23 +5,17 @@
   import MessageSquareMore from 'lucide-svelte/icons/message-square-more';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import { openWebUrl } from '$lib/actions';
-  import { api, errorText } from '$lib/api';
+  import { api } from '$lib/api';
   import {
     CATEGORY,
-    computeAppealsSig,
     isFeed,
     isKeywordIdentifyNotice,
     MessageFeed,
-    noticeSeenKey,
     readSeen,
-    readSeenAppealsSig,
-    readSeenNotices,
     resolveNoticeForum,
     STALE_MS,
     timeAgoText,
     writeSeen,
-    writeSeenAppealsSig,
-    writeSeenNotices,
     type Category,
     type FeedKey,
     type Notice,
@@ -33,6 +27,7 @@
   import MessagesSocialList from '$lib/components/messages/MessagesSocialList.svelte';
   import PrivateMessagesPane from '$lib/components/messages/PrivateMessagesPane.svelte';
   import PullToRefresh from '$lib/components/ui/PullToRefresh.svelte';
+  import { noticeSeenKey } from '$lib/stores/notice-read-state';
   import { data } from '$lib/stores/data.svelte';
   import { swrCache } from '$lib/stores/swr-cache';
   import { ui } from '$lib/stores/ui.svelte';
@@ -82,16 +77,8 @@
     fans: fans as unknown as MessageFeed<unknown>,
   };
 
-  let notices = $state<Notice[]>([]);
-  let noticesLoaded = $state(false);
-  let noticesLoading = $state(false);
-  let noticesError = $state<string | null>(null);
-  let noticeSeq = 0;
-
   let selected = $state<Category | null>(null);
   let seen = $state<Record<string, string>>({});
-  let seenNotices = $state<Record<NoticeKey, string[]>>({ official: [], bazhu: [], broadcast: [], feedback: [] });
-  let seenAppealsSig = $state('');
   let loadedAccount = '';
   let enteredAt = 0;
   let refreshing = $state(false);
@@ -99,15 +86,10 @@
   const account = $derived(data.defaultAccount);
   const scope = $derived(account?.id || swrCache.scope || 'default');
   const summary = $derived(data.messageSummary);
-  const noticesBusy = $derived(noticesLoading && notices.length === 0 && !noticesLoaded);
+  const noticesBusy = $derived(data.noticesLoading && data.notices.length === 0 && !data.noticesLoaded);
+  const noticesError = $derived(data.noticesError);
 
   function hydrateAccountState(id: string, curScope: string) {
-    noticeSeq += 1;
-    noticesLoading = false;
-    noticesError = null;
-    const cachedNotices = id && swrCache.scope === id ? swrCache.getNotices() : null;
-    notices = cachedNotices?.items ?? [];
-    noticesLoaded = cachedNotices !== null;
     agrees.reset();
     replies.reset();
     mentions.reset();
@@ -119,8 +101,6 @@
       fans.hydrate(id);
     }
     seen = readSeen(curScope);
-    seenNotices = readSeenNotices(curScope);
-    seenAppealsSig = readSeenAppealsSig(curScope);
     loadedAccount = id;
   }
 
@@ -133,7 +113,7 @@
 
   const noticesByCategory = $derived.by(() => {
     const groups: Record<NoticeKey, Notice[]> = { official: [], bazhu: [], broadcast: [], feedback: [] };
-    for (const n of notices) {
+    for (const n of data.notices) {
       const key: NoticeKey =
         n.category === 'bazhu' ? 'bazhu' : n.category === 'broadcast' ? 'broadcast' : 'official';
       groups[key].push(n);
@@ -144,9 +124,6 @@
   const appealReminders = $derived(
     (data.moderationReminders?.forums ?? []).filter((f) => (f.pending_appeals ?? 0) > 0),
   );
-  const currentAppealsSig = $derived(computeAppealsSig(appealReminders));
-  const hasUnseenAppeals = $derived(Boolean(currentAppealsSig) && currentAppealsSig !== seenAppealsSig);
-
   const extraReminders = $derived.by(() => {
     const covered = new Set(
       noticesByCategory.bazhu.filter((n) => n.id.startsWith('local:') && n.fid > 0).map((n) => n.fid),
@@ -155,13 +132,9 @@
   });
 
   const noticeUnreadCount = (key: NoticeKey): number => {
-    const seenSet = new Set(seenNotices[key]);
-    let count = noticesByCategory[key].filter((n) => !seenSet.has(noticeSeenKey(n))).length;
-    if (key === 'bazhu' && hasUnseenAppeals) {
-      const coveredFids = new Set(noticesByCategory.bazhu.filter((n) => n.id.startsWith('local:') && n.fid > 0).map((n) => n.fid));
-      count += appealReminders.filter((f) => !coveredFids.has(f.fid)).reduce((sum, f) => sum + (f.pending_appeals ?? 0), 0);
-    }
-    return count;
+    if (key === 'bazhu') return data.unreadBazhu;
+    const seenSet = new Set(data.seenNoticeKeys(key));
+    return noticesByCategory[key].filter((n) => !seenSet.has(noticeSeenKey(n))).length;
   };
 
   const unreadFor = (key: Category): number => {
@@ -208,41 +181,7 @@
   }
 
   function markNoticeSeen(key: NoticeKey) {
-    const keys = noticesByCategory[key].map(noticeSeenKey);
-    const merged = Array.from(new Set([...seenNotices[key], ...keys])).slice(-300);
-    if (merged.length !== seenNotices[key].length) {
-      seenNotices = { ...seenNotices, [key]: merged };
-      writeSeenNotices(scope, seenNotices);
-    }
-    if (key === 'bazhu' && currentAppealsSig !== seenAppealsSig) {
-      seenAppealsSig = currentAppealsSig;
-      writeSeenAppealsSig(scope, seenAppealsSig);
-    }
-  }
-
-  async function loadNotices(accountId: string, force = false) {
-    const mine = ++noticeSeq;
-    if (!force && !noticesLoaded && swrCache.scope === accountId) {
-      const cached = swrCache.getNotices();
-      if (cached) {
-        notices = cached.items;
-        noticesLoaded = true;
-      }
-    }
-    noticesLoading = true;
-    noticesError = null;
-    try {
-      const res = await api.officialNotices(accountId);
-      if (mine !== noticeSeq) return;
-      notices = res.items;
-      noticesLoaded = true;
-      swrCache.setNotices(res, accountId);
-    } catch (e) {
-      if (mine !== noticeSeq) return;
-      noticesError = errorText(e);
-    } finally {
-      if (mine === noticeSeq) noticesLoading = false;
-    }
+    data.markNoticesSeen(key, noticesByCategory[key]);
   }
 
   async function refreshAll(force = false) {
@@ -255,7 +194,8 @@
         replies.load(account.id, 1, force),
         mentions.load(account.id, 1, force),
         fans.load(account.id, 1, force),
-        loadNotices(account.id, force),
+        data.loadNotices(account.id),
+        force && data.hasManagedForums ? data.refreshModerationReminders(true) : undefined,
       ]);
     } finally {
       refreshing = false;
@@ -297,7 +237,9 @@
   $effect(() => {
     const key = viewing;
     void scope;
-    if (!key) return;
+    if (!key || workspace.activeId !== 'page:messages') return;
+    if (!isFeed(key) && key !== 'private') void noticesByCategory[key];
+    if (key === 'bazhu') void data.moderationReminders;
     untrack(() => {
       if (isFeed(key)) markFeedSeen(key);
       else if (key !== 'private') markNoticeSeen(key);
@@ -516,7 +458,7 @@
     {#if noticesBusy && !showExtra}
       {@render skeleton()}
     {:else if noticesError && list.length === 0 && !showExtra}
-      {@render errorState(noticesError, () => account && void loadNotices(account.id, true))}
+      {@render errorState(noticesError, () => account && void data.loadNotices(account.id))}
     {:else if list.length === 0 && !showExtra}
       {@render emptyState(`暂无${CATEGORY[current].label}`)}
     {:else}

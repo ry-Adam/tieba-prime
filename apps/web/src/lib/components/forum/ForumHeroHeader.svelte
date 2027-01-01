@@ -27,6 +27,8 @@
     forumMetaParts: string[];
     userLevel: ForumUserLevel | null;
     managed: boolean;
+    pendingAppeals: number;
+    onOpenModeration: () => void;
     isFollowed: boolean;
     localFollowed: boolean | null;
     followLoading: boolean;
@@ -52,6 +54,8 @@
     forumMetaParts,
     userLevel,
     managed,
+    pendingAppeals,
+    onOpenModeration,
     isFollowed,
     localFollowed,
     followLoading,
@@ -98,6 +102,23 @@
     ]);
   }
 </script>
+
+{#snippet moderationButton()}
+  {#if managed}
+    <button
+      type="button"
+      class="btn btn-quiet min-h-8 shrink-0 gap-1 rounded-full border border-line px-2.5 text-xs max-md:min-h-9"
+      aria-label={pendingAppeals > 0 ? `吧务，${pendingAppeals} 条待审申诉` : '吧务'}
+      onclick={onOpenModeration}
+    >
+      吧务
+      {#if pendingAppeals > 0}
+        <span class="size-1.5 rounded-full bg-danger" aria-hidden="true"></span>
+      {/if}
+    </button>
+  {/if}
+{/snippet}
+
 
 {#if coldSkeleton}
   <header
@@ -225,6 +246,7 @@
             签到
           {/if}
         </button>
+        {@render moderationButton()}
         <button
           type="button"
           class="btn btn-quiet btn-icon size-8 rounded-full"
@@ -298,6 +320,7 @@
             签到
           {/if}
         </button>
+        {@render moderationButton()}
         <button
           type="button"
           class="btn btn-quiet btn-icon size-7 rounded-full max-md:min-h-9 max-md:min-w-9 pointer-coarse:min-h-9 pointer-coarse:min-w-9"

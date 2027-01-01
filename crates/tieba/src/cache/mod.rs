@@ -727,6 +727,17 @@ impl<G: TiebaGateway + ?Sized + 'static> TiebaGateway for CachedTiebaGateway<G> 
         self.get_user_panel_impl(portrait, bduss).await
     }
 
+    async fn lookup_user_portrait(
+        &self,
+        user_id: i64,
+        user_name: &str,
+        bduss: &str,
+    ) -> Result<Option<String>> {
+        self.inner
+            .lookup_user_portrait(user_id, user_name, bduss)
+            .await
+    }
+
     async fn lookup_user_name_by_tieba_uid(
         &self,
         tieba_uid: i64,

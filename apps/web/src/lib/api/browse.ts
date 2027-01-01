@@ -158,6 +158,8 @@ export const browseApi = {
       locatePid?: number;
       accountId?: string | null;
       forceRefresh?: boolean;
+      /** 只读探查（链接标题解析）：后端不写浏览足迹与留档 */
+      peek?: boolean;
     },
   ) =>
     get<ThreadDetail>(`/api/threads/${tid}`, {
@@ -169,6 +171,7 @@ export const browseApi = {
       locate_pid: opts.locatePid,
       account_id: opts.accountId,
       force_refresh: opts.forceRefresh ? true : undefined,
+      peek: opts.peek ? true : undefined,
     }).then(normalizeThreadDetail),
   comments: (tid: number, pid: number, page: number, forceRefresh?: boolean) =>
     get<{ items: CommentItem[]; has_more: boolean }>(`/api/threads/${tid}/posts/${pid}/comments`, {

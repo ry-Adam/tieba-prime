@@ -1,4 +1,5 @@
 import { linkify } from '$lib/utils/links';
+import { stripLinkMarks } from '$lib/utils/rich-link';
 
 export interface TiebaEmoticonSpec {
   id: number;
@@ -7,7 +8,7 @@ export interface TiebaEmoticonSpec {
 
 export type RichSegment =
   | { kind: 'text'; text: string }
-  | { kind: 'link'; text: string; href: string }
+  | { kind: 'link'; text: string; href: string; label?: string }
   | { kind: 'mention'; text: string; username: string }
   | { kind: 'topic'; text: string; topic: string }
   | { kind: 'emoticon'; spec: TiebaEmoticonSpec; raw: string };
@@ -371,12 +372,12 @@ export function parseRichSegments(text: string, opts?: { linkify?: boolean }): R
   if (!cleaned) return [];
   const out: RichSegment[] = [];
   if (opts?.linkify === false) {
-    parseEmoticonSegments(normalizeRawEmoticonTokens(cleaned), out);
+    parseEmoticonSegments(normalizeRawEmoticonTokens(stripLinkMarks(cleaned)), out);
     return out;
   }
   for (const part of linkify(cleaned)) {
     if (part.href) {
-      out.push({ kind: 'link', text: part.text, href: part.href });
+      out.push({ kind: 'link', text: part.text, href: part.href, label: part.label });
     } else {
       parseEmoticonSegments(normalizeRawEmoticonTokens(part.text), out);
     }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Check from 'lucide-svelte/icons/check';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import Search from 'lucide-svelte/icons/search';
@@ -16,6 +16,7 @@
     compact = false,
     disabled = false,
     onchange,
+    footer,
   }: {
     options: readonly SearchableOption[];
     value: string;
@@ -26,6 +27,7 @@
     compact?: boolean;
     disabled?: boolean;
     onchange: (value: string) => void;
+    footer?: Snippet<[() => void]>;
   } = $props();
 
   const id = $props.id();
@@ -239,6 +241,11 @@
       </p>
     {:else if !results.items.length}
       <p class="px-3 pb-3 text-center text-xs text-ink-3" role="status">{emptyText}</p>
+    {/if}
+    {#if footer}
+      <div class="shrink-0 border-t border-line bg-sunken/50 p-1.5">
+        {@render footer(dismiss)}
+      </div>
     {/if}
   {/if}
 </div>
