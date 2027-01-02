@@ -137,7 +137,7 @@
                 danger: false,
               };
       confirming = true;
-      let ok = false;
+      let ok: boolean;
       try {
         ({ ok } = await ui.ask(prompt));
       } finally {
@@ -217,14 +217,14 @@
         <div class="divide-y divide-line p-2">
           {#each [0, 1, 2, 3] as row (row)}
             <div class="space-y-2 p-2.5">
-              <span class="block h-3.5 w-2/3 animate-pulse rounded bg-sunken"></span>
-              <span class="block h-3 w-full animate-pulse rounded bg-sunken/70"></span>
+              <span class="block h-3.5 w-2/3 animate-pulse rounded-sm bg-sunken"></span>
+              <span class="block h-3 w-full animate-pulse rounded-sm bg-sunken/70"></span>
             </div>
           {/each}
         </div>
       </div>
       <div class="flex min-w-0 flex-1 flex-col p-6 max-md:p-4">
-        <span class="h-5 w-1/3 animate-pulse rounded bg-sunken"></span>
+        <span class="h-5 w-1/3 animate-pulse rounded-sm bg-sunken"></span>
         <span class="mt-4 h-28 w-full animate-pulse rounded-xl bg-sunken"></span>
         <span class="mt-4 h-20 w-full animate-pulse rounded-xl bg-sunken/70"></span>
       </div>

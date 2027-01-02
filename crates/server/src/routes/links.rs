@@ -391,7 +391,9 @@ fn extract_candidate_url(text: &str) -> Option<String> {
             let start = i;
             let mut end = start + prefix.len();
             while end < text.len() {
-                let ch = text[end..].chars().next().unwrap();
+                let Some(ch) = text.get(end..).and_then(|s| s.chars().next()) else {
+                    break;
+                };
                 if is_url_terminator(ch) {
                     break;
                 }
@@ -442,7 +444,9 @@ fn extract_candidate_url(text: &str) -> Option<String> {
             if prev_ok && next_ok {
                 let mut end = after_host;
                 while end < text.len() {
-                    let ch = text[end..].chars().next().unwrap();
+                    let Some(ch) = text.get(end..).and_then(|s| s.chars().next()) else {
+                        break;
+                    };
                     if is_url_terminator(ch) {
                         break;
                     }

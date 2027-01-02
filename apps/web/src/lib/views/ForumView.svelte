@@ -6,6 +6,7 @@
   import Plus from 'lucide-svelte/icons/plus';
   import { openWebUrl, webUrl } from '$lib/actions';
   import { api } from '$lib/api';
+  import { getBeijingDateKey } from '$lib/utils/beijing-date';
   import Feed from '$lib/components/browse/Feed.svelte';
   import NewThreadModal from '$lib/components/browse/NewThreadModal.svelte';
   import {
@@ -35,6 +36,7 @@
   let { tab }: { tab: ForumTab } = $props();
 
   let localSigned = $state(false);
+  let localSignedDateCst = $state<string | null>(null);
   let signLoading = $state(false);
   let localFollowed = $state<boolean | null>(null);
   let followLoading = $state(false);
@@ -95,7 +97,9 @@
   });
   const displayLevel = $derived(userLevel?.level_id || forumSeed?.user_level || signEntry?.user_level || 0);
   const forumMetaParts = $derived(buildForumMetaParts(forum, effectiveForumPreview, countText));
-  const signedToday = $derived(Boolean(signEntry?.is_sign_in || localSigned));
+  const signedToday = $derived(
+    Boolean(signEntry?.is_sign_in || (localSigned && localSignedDateCst === getBeijingDateKey())),
+  );
   const isFollowed = $derived(localFollowed ?? Boolean(forum || signEntry));
   const managed = $derived(isManagedForum(forum));
   const requestedModSection = $derived(MOD_SECTIONS.has(tab.section));
@@ -175,7 +179,9 @@
       return;
     }
     const prevSigned = localSigned;
+    const prevSignedDate = localSignedDateCst;
     localSigned = true;
+    localSignedDateCst = getBeijingDateKey();
     signLoading = true;
     try {
       const res = await api.sign.forum({ account_id: accountId, fid: reqFid, fname: targetFname });
@@ -188,11 +194,13 @@
         void data.loadSignForums(true);
       } else {
         localSigned = prevSigned;
+        localSignedDateCst = prevSignedDate;
         ui.toast(res.message || '签到未完成', 'info');
       }
     } catch (e) {
       if (tab.fid !== reqFid) return;
       localSigned = prevSigned;
+      localSignedDateCst = prevSignedDate;
       ui.toast(formatActionError('签到失败', e), 'danger');
     } finally {
       signLoading = false;
@@ -371,6 +379,7 @@
     scroller?.scrollTo({ top: 0 });
   });
 
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative scroll offset cache, never read in template/$derived
   const savedScroll = new Map<string, number>();
   let currentTabKey = '';
   let lastSavedY = 0;

@@ -132,7 +132,8 @@ export const systemApi = {
       get<SignLogEntry[]>('/api/sign/logs', query),
     catchUp: () => post<SignRunResult[]>('/api/sign/catch-up', {}, 180_000),
   },
-  getSignForums: () => get<SignForumListSnapshot>('/api/sign/forums'),
+  getSignForums: (refresh = false) =>
+    get<SignForumListSnapshot>('/api/sign/forums', refresh ? { refresh: true } : undefined),
 
   // 账号自主整理（批量取关 / 清理本人历史发言）
   previewUnfollow: (accountId: string, body?: UnfollowPreviewRequest) =>

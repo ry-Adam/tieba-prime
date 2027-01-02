@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity';
 import { api, errorText } from '../api';
 import type {
   AssistantSessionRpState,
@@ -41,7 +42,7 @@ class AssistantRpStore {
   #draftId: string | null = null;
   #draftPresetLocked = $state(false);
   #presetLocks = $state<Record<string, boolean>>({});
-  #sessionWrites = $state.raw(new Map<string, Promise<AssistantSessionRpState | null>>());
+  readonly #sessionWrites = new SvelteMap<string, Promise<AssistantSessionRpState | null>>();
   #overviewTask: Promise<void> | null = null;
   #previewRequest = 0;
   currentSessionId = $state<string | null>(null);
@@ -67,7 +68,7 @@ class AssistantRpStore {
       this.cleaners = [];
       this.defaultPresetId = '';
       this.#sessionStates = {};
-      this.#sessionWrites = new Map();
+      this.#sessionWrites.clear();
       this.#presetLocks = {};
       this.resetDraft();
       this.currentSessionId = null;
@@ -340,7 +341,7 @@ class AssistantRpStore {
     const request = api.rp.getSessionRp(sid).then((fresh) =>
       scope === this.#scope ? api.rp.updateSessionRp(sid, { ...fresh, ...patch }) : null,
     );
-    this.#sessionWrites = new Map(this.#sessionWrites).set(sid, request);
+    this.#sessionWrites.set(sid, request);
     try {
       const saved = await request;
       if (!saved || scope !== this.#scope) return false;
@@ -355,9 +356,7 @@ class AssistantRpStore {
       return false;
     } finally {
       if (this.#sessionWrites.get(sid) === request) {
-        const writes = new Map(this.#sessionWrites);
-        writes.delete(sid);
-        this.#sessionWrites = writes;
+        this.#sessionWrites.delete(sid);
       }
     }
   }

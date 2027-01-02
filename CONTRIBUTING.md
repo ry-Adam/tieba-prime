@@ -6,7 +6,7 @@
 
 - **Rust**：1.88+（Edition 2024），建议同时安装 `rustfmt` 与 `clippy`
 - **Node.js**：22+
-- **pnpm**：10+
+- **pnpm**：12+（仓库 `packageManager` 锁定 `pnpm@12.14.0`）
 - **系统依赖**：无需 OpenSSL 开发库，项目使用纯 Rust `rustls` TLS 栈
 
 安装依赖与启动开发：

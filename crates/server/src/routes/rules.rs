@@ -358,7 +358,7 @@ pub async fn patrol_status(State(state): State<AppState>) -> ApiResult<Value> {
             .find(|p| p.id == preset_id)
             .map(|p| p.max_actions_per_10min as usize)
             .unwrap_or(10);
-        let tripped = count >= threshold;
+        let tripped = threshold > 0 && count >= threshold;
         let entry = cb_by_fid.entry(fid).or_insert((0, threshold, false));
         if count > entry.0 || (tripped && !entry.2) {
             entry.0 = count;

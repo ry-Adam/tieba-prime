@@ -142,7 +142,7 @@ impl AppState {
             })
             .or_else(|| accounts.iter().find(|a| a.account.is_default))
             .or_else(|| accounts.first())
-            .expect("accounts is non-empty");
+            .ok_or_else(|| anyhow!("尚未绑定可用账号，请先添加贴吧账号"))?;
         Ok((
             chosen.account.id.clone(),
             chosen.bduss.clone(),

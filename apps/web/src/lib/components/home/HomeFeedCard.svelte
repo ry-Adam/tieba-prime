@@ -248,7 +248,7 @@
         ? 'text-ink-2'
         : 'text-ink'}"
     >
-      {#if item.is_good}<span class="mr-1 inline-flex items-center rounded bg-warn-soft px-1.5 py-0.5 align-middle text-[10px] leading-none font-semibold text-warn-text">精</span>{/if}<RichText text={facts.title} />
+      {#if item.is_good}<span class="mr-1 inline-flex items-center rounded-sm bg-warn-soft px-1.5 py-0.5 align-middle text-[10px] leading-none font-semibold text-warn-text">精</span>{/if}<RichText text={facts.title} />
     </h3>
     {#if facts.excerpt}
       <p class="mt-1 line-clamp-3 text-[length:var(--read-sub-size,12px)] leading-[1.45] break-words text-ink-2">

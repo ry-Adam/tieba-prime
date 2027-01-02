@@ -28,7 +28,7 @@
       <span class="truncate {raw ? 'font-mono text-xs' : ''}">{value}</span>
       <button
         type="button"
-        class="flex size-5 items-center justify-center rounded text-ink-3 hover:text-ink pointer-coarse:h-9 pointer-coarse:w-9"
+        class="flex size-5 items-center justify-center rounded-sm text-ink-3 hover:text-ink pointer-coarse:h-9 pointer-coarse:w-9"
         aria-label="移除 {value}"
         onclick={() => (values = values.filter((v) => v !== value))}><X size={12} /></button
       >

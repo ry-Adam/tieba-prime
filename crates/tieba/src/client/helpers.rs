@@ -733,12 +733,14 @@ pub(super) fn app_form(form: Form, b: &str) -> Result<Form> {
 }
 
 pub(super) fn limit(qps: u32) -> DefaultDirectRateLimiter {
-    RateLimiter::direct(Quota::per_second(NonZeroU32::new(qps).unwrap()))
+    RateLimiter::direct(Quota::per_second(
+        NonZeroU32::new(qps).unwrap_or(NonZeroU32::MIN),
+    ))
 }
 
 pub(super) fn limit_with_burst(qps: u32, burst: u32) -> DefaultDirectRateLimiter {
-    let quota = Quota::per_second(NonZeroU32::new(qps).unwrap())
-        .allow_burst(NonZeroU32::new(burst).unwrap());
+    let quota = Quota::per_second(NonZeroU32::new(qps).unwrap_or(NonZeroU32::MIN))
+        .allow_burst(NonZeroU32::new(burst).unwrap_or(NonZeroU32::MIN));
     RateLimiter::direct(quota)
 }
 

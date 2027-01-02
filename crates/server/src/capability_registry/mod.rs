@@ -92,6 +92,7 @@ pub const DENYLISTED_ROUTES: &[&str] = &[
     "/api/assistant/config",
     "/api/assistant/chat",
     "/api/assistant/chat/stream",
+    "/api/assistant/transcribe",
     "/api/assistant/sessions",
     "/api/assistant/sessions/{session_id}",
     "/api/assistant/sessions/{session_id}/messages",

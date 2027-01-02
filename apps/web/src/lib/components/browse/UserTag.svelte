@@ -25,7 +25,7 @@
 </script>
 
 <button
-  class="relative z-10 min-w-0 truncate rounded text-left hover:text-accent-text pointer-coarse:py-1 {strong ? 'font-medium text-ink' : 'text-ink-2'}"
+  class="relative z-10 min-w-0 truncate rounded-sm text-left hover:text-accent-text pointer-coarse:py-1 {strong ? 'font-medium text-ink' : 'text-ink-2'}"
   onclick={open}>{displayName(author)}</button
 >
 {#if hasInvisibleNickname(author)}

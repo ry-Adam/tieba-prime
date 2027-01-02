@@ -31,10 +31,6 @@ export default tseslint.config(
         parser: tseslint.parser,
       },
     },
-    rules: {
-      // Svelte 5 `$props()` destructuring always uses `let { ... } = $props()`
-      'prefer-const': 'off',
-    },
   },
   {
     plugins: {
@@ -128,6 +124,13 @@ export default tseslint.config(
     rules: {
       // INVISIBLE_NAME_RE intentionally strips zero-width & variation selector chars
       'no-misleading-character-class': 'off',
+    },
+  },
+  {
+    files: ['**/*.svelte'],
+    rules: {
+      // Svelte 5 `$props()` destructuring always uses `let { ... } = $props()`
+      'prefer-const': 'off',
     },
   },
 );

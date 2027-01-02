@@ -52,6 +52,21 @@ export interface AssistantImageInputPayload {
   name?: string;
 }
 
+export interface AssistantTranscribeRequest {
+  audio_base64: string;
+  mime_type: string;
+  filename?: string;
+  language?: string;
+  provider_id?: string | null;
+  model?: string | null;
+}
+
+export interface AssistantTranscribeResponse {
+  text: string;
+  provider_id: string;
+  model: string;
+}
+
 export type AssistantChatPayload = AssistantChatRequest & {
   images?: AssistantImageInputPayload[];
 };
@@ -332,4 +347,6 @@ export const assistantApi = {
   },
   draftReply: (req: DraftReplyRequest) =>
     post<DraftReplyResponse>('/api/assistant/draft-reply', req, MODEL_TIMEOUT),
+  transcribeAudio: (body: AssistantTranscribeRequest) =>
+    post<AssistantTranscribeResponse>('/api/assistant/transcribe', body, MODEL_TIMEOUT),
 };

@@ -275,4 +275,57 @@ mod tests {
             PermissionPolicy::Direct
         );
     }
+
+    #[test]
+    fn assistant_config_voice_fields_are_backward_compatible() {
+        let legacy_json = serde_json::json!({
+            "persona_instruction": "默认人设",
+            "mounted_lore_ids": [],
+            "permissions": AssistantPermissions::default(),
+            "routing": {
+                "assistant_provider_id": null,
+                "fast_filter_provider_id": null,
+                "deep_review_provider_id": null,
+                "vision_provider_id": null,
+                "fallback_provider_id": null,
+                "daily_token_budget": null
+            }
+        });
+        let cfg: AssistantConfig = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(cfg.voice_input_mode, AssistantVoiceInputMode::Auto);
+        assert!(!cfg.voice_auto_send);
+        assert_eq!(cfg.stt_provider_id, None);
+        assert_eq!(cfg.stt_model, None);
+
+        let serialized = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(serialized["voice_input_mode"], "auto");
+        assert_eq!(serialized["voice_auto_send"], false);
+        assert!(serialized.get("stt_provider_id").is_none());
+        assert!(serialized.get("stt_model").is_none());
+
+        for (raw, expected) in [
+            ("\"auto\"", AssistantVoiceInputMode::Auto),
+            ("\"cloud\"", AssistantVoiceInputMode::Cloud),
+            ("\"native\"", AssistantVoiceInputMode::Native),
+        ] {
+            let parsed: AssistantVoiceInputMode = serde_json::from_str(raw).unwrap();
+            assert_eq!(parsed, expected);
+            assert_eq!(serde_json::to_string(&parsed).unwrap(), raw);
+        }
+
+        let req_val = serde_json::json!({
+            "audio_base64": "AAAA",
+            "mime_type": "audio/webm"
+        });
+        let req: TranscribeAudioRequest = serde_json::from_value(req_val).unwrap();
+        assert_eq!(req.audio_base64, "AAAA");
+        assert_eq!(req.mime_type, "audio/webm");
+        assert_eq!(req.filename, None);
+        assert_eq!(req.language, None);
+        assert_eq!(req.provider_id, None);
+        assert_eq!(req.model, None);
+        let req_out = serde_json::to_value(&req).unwrap();
+        assert!(req_out.get("filename").is_none());
+        assert!(req_out.get("provider_id").is_none());
+    }
 }

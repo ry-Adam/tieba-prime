@@ -247,7 +247,7 @@
     {/if}
     <button
       type="button"
-      class="flex size-6 items-center justify-center rounded text-ink-3 hover:bg-hover hover:text-ink pointer-coarse:size-9"
+      class="flex size-6 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink pointer-coarse:size-9"
       aria-label="关闭搜帖"
       onclick={onCloseSearch}
     >

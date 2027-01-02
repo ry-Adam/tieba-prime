@@ -69,13 +69,13 @@
           <div class="flex items-center gap-2.5">
             <div class="size-9 rounded-lg bg-sunken"></div>
             <div class="space-y-1.5">
-              <div class="h-3.5 w-24 rounded bg-sunken"></div>
-              <div class="h-3 w-32 rounded bg-sunken"></div>
+              <div class="h-3.5 w-24 rounded-sm bg-sunken"></div>
+              <div class="h-3 w-32 rounded-sm bg-sunken"></div>
             </div>
           </div>
-          <div class="mt-3 h-5 w-3/4 rounded bg-sunken"></div>
-          <div class="mt-2 h-4 w-full rounded bg-sunken"></div>
-          <div class="mt-1.5 h-4 w-2/3 rounded bg-sunken"></div>
+          <div class="mt-3 h-5 w-3/4 rounded-sm bg-sunken"></div>
+          <div class="mt-2 h-4 w-full rounded-sm bg-sunken"></div>
+          <div class="mt-1.5 h-4 w-2/3 rounded-sm bg-sunken"></div>
         </div>
       {/each}
     </div>

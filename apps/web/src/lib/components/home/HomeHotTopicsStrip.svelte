@@ -44,7 +44,7 @@
                 </span>
                 {#if topic.tag}
                   <span
-                    class="mt-0.5 inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap {topic.tag.includes('新')
+                    class="mt-0.5 inline-flex shrink-0 items-center rounded-sm px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap {topic.tag.includes('新')
                       ? 'bg-accent-soft text-accent-text'
                       : 'bg-warn-soft text-warn-text'}">{topic.tag}</span
                   >
@@ -76,10 +76,10 @@
     <div class="space-y-5 rounded-2xl bg-panel p-4 max-md:rounded-xl" role="status" aria-label="正在加载热点榜">
       {#each { length: 8 } as _, i (i)}
         <div class="flex gap-3">
-          <div class="size-6 rounded skeleton"></div>
+          <div class="size-6 rounded-sm skeleton"></div>
           <div class="flex-1 space-y-2">
-            <div class="h-4 w-1/2 rounded skeleton"></div>
-            <div class="h-3 w-4/5 rounded skeleton"></div>
+            <div class="h-4 w-1/2 rounded-sm skeleton"></div>
+            <div class="h-3 w-4/5 rounded-sm skeleton"></div>
           </div>
         </div>
       {/each}

@@ -65,6 +65,7 @@
 
   /** 同一条内容可能既是置顶又在列表里，按编号只留第一条 */
   function uniqueBy<T>(list: T[], key: (item: T) => number | string): T[] {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside pure helper
     const seen = new Set<number | string>();
     return list.filter((item) => !seen.has(key(item)) && Boolean(seen.add(key(item))));
   }
@@ -288,7 +289,7 @@
       <h1 class="text-[22px] leading-8 font-bold break-words">#{name}#</h1>
       <p class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[#ffdcb0] tabular-nums">
         <span>{facts.join(' · ')}</span>
-        {#if tag}<span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-none text-white">{tag}</span>{/if}
+        {#if tag}<span class="rounded-sm bg-white/15 px-1.5 py-0.5 text-[10px] leading-none text-white">{tag}</span>{/if}
         <span aria-hidden="true">·</span>
         <button
           type="button"

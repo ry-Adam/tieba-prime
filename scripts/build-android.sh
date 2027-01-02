@@ -755,9 +755,10 @@ for child in snippet_root:
             manifest_root.insert(0, copy.deepcopy(child))
             existing_perms.add(perm_name)
 
-# 1b. Idempotently merge <queries><package .../></queries> for Android 11+ OEM auto-start probing
+# 1b. Idempotently merge <queries><package .../> and <intent>...</intent></queries> for Android 11+
 existing_queries = next((c for c in manifest_root if local_tag(c) == "queries"), None)
 required_query_packages = []
+required_query_intents = []
 for child in snippet_root:
     if local_tag(child) == "queries":
         if existing_queries is None:
@@ -766,14 +767,23 @@ for child in snippet_root:
         existing_pkgs = {
             attr(p, "name") for p in existing_queries if local_tag(p) == "package"
         }
-        for pkg in child:
-            if local_tag(pkg) == "package":
-                pkg_name = attr(pkg, "name")
+        existing_intents = {
+            intent_filter_signature(i) for i in existing_queries if local_tag(i) == "intent"
+        }
+        for qchild in child:
+            if local_tag(qchild) == "package":
+                pkg_name = attr(qchild, "name")
                 if pkg_name:
                     required_query_packages.append(pkg_name)
                     if pkg_name not in existing_pkgs:
-                        existing_queries.append(copy.deepcopy(pkg))
+                        existing_queries.append(copy.deepcopy(qchild))
                         existing_pkgs.add(pkg_name)
+            elif local_tag(qchild) == "intent":
+                sig = intent_filter_signature(qchild)
+                required_query_intents.append(sig)
+                if sig not in existing_intents:
+                    existing_queries.append(copy.deepcopy(qchild))
+                    existing_intents.add(sig)
 
 # 2. Idempotently merge <activity> by android:name (handles both /> and </activity>)
 application.set(f"{{{ANDROID_NS}}}enableOnBackInvokedCallback", "false")
@@ -958,9 +968,15 @@ verified_queries = next((c for c in verified_root if local_tag(c) == "queries"),
 verified_query_pkgs = {
     attr(p, "name") for p in verified_queries if local_tag(p) == "package"
 } if verified_queries is not None else set()
+verified_query_intents = {
+    intent_filter_signature(i) for i in verified_queries if local_tag(i) == "intent"
+} if verified_queries is not None else set()
 for pkg in required_query_packages:
     if pkg not in verified_query_pkgs:
         raise SystemExit(f"ERROR: 合并后 AndroidManifest.xml <queries> 缺少包: {pkg}")
+for sig in required_query_intents:
+    if sig not in verified_query_intents:
+        raise SystemExit(f"ERROR: 合并后 AndroidManifest.xml <queries> 缺少 intent: {sig}")
 for perm in required_perms:
     if perm not in verified_perms:
         raise SystemExit(f"ERROR: 合并后 AndroidManifest.xml 缺少权限: {perm}")

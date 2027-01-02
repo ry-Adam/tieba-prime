@@ -27,6 +27,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 function mergeDigest(buckets: Map<number, ThreadSummary[]>): ThreadSummary[] {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside pure helper
   const seen = new Set<number>();
   const merged: ThreadSummary[] = [];
   for (const items of buckets.values()) {
@@ -97,6 +98,7 @@ class BrowseStore {
     this.digestLoading = !hasExisting;
     this.digestRefreshing = hasExisting || force;
 
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local accumulator Map inside async method
     const buckets = new Map<number, ThreadSummary[]>();
     let succeeded = 0;
     let failed = 0;

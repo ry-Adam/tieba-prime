@@ -35,7 +35,6 @@
     return mobile.available && canWebLogin ? 'web' : 'qr';
   };
 
-  // svelte-ignore state_referenced_locally
   let tab = $state<LoginTab>(initialTab());
   // svelte-ignore state_referenced_locally
   let role = $state<AccountRole>(options.role ?? 'moderator');

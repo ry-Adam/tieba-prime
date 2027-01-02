@@ -71,6 +71,7 @@ export class ProfileDmController {
       });
       if (mine !== this.seq) return;
       const incoming = res.messages ?? [];
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside async loader
       const seen = new Set<number>();
       this.messages = [...(older ? incoming : []), ...(older ? this.messages : incoming)].filter((m) =>
         seen.has(m.msg_id) ? false : Boolean(seen.add(m.msg_id)),

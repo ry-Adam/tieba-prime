@@ -1,9 +1,7 @@
 //! AI 助手系统提示词装配、长期记忆与知识包注入及对话模型参数增强
 
 use serde_json::Value;
-use tieba_prime_domain::{
-    AssistantConfig, AssistantMemoryCategory, AssistantMemoryItem, ThinkingEffort,
-};
+use tieba_prime_domain::{AssistantConfig, AssistantMemoryCategory, AssistantMemoryItem};
 #[cfg(test)]
 use tieba_prime_domain::LoreEntry;
 
@@ -242,10 +240,10 @@ pub(super) fn build_rp_extra_system_blocks(
 /// 放宽对话轮次 `max_tokens` 下限，防止推理模型思维链耗尽额度截断正文或工具调用
 pub(super) fn effective_chat_provider(provider: &ResolvedProvider) -> ResolvedProvider {
     let mut cloned = provider.clone();
-    let target_floor = if cloned.provider.thinking_effort == ThinkingEffort::Off {
-        MIN_CHAT_MAX_TOKENS
-    } else {
+    let target_floor = if super::rp_turn::provider_uses_thinking(&cloned) {
         MIN_THINKING_CHAT_MAX_TOKENS
+    } else {
+        MIN_CHAT_MAX_TOKENS
     };
     if cloned.provider.max_tokens < target_floor {
         cloned.provider.max_tokens = target_floor;

@@ -86,7 +86,7 @@
             {#if seg.fname}
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded px-0.5 transition-opacity hover:text-ink pointer-coarse:min-h-9 {selectedForum && normalizeFname(selectedForum) !== normalizeFname(seg.fname) ? 'opacity-45' : ''}"
+                class="inline-flex items-center gap-1 rounded-sm px-0.5 transition-opacity hover:text-ink pointer-coarse:min-h-9 {selectedForum && normalizeFname(selectedForum) !== normalizeFname(seg.fname) ? 'opacity-45' : ''}"
                 onclick={() => onToggleForum(seg.fname)}
               >
                 <span class="size-2 shrink-0 rounded-full" style:background={seg.color}></span>

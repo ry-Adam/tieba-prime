@@ -139,10 +139,10 @@
                 {forumTitle(tabTitle)}
               </h2>
             {:else}
-              <span class="block h-5 w-28 animate-pulse rounded bg-sunken"></span>
+              <span class="block h-5 w-28 animate-pulse rounded-sm bg-sunken"></span>
             {/if}
           </div>
-          <span class="block h-3.5 w-36 animate-pulse rounded bg-sunken/75"></span>
+          <span class="block h-3.5 w-36 animate-pulse rounded-sm bg-sunken/75"></span>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1.5 max-md:hidden">
@@ -187,7 +187,7 @@
               {forumMetaParts.join(' · ')}
             </p>
           {:else if !forum && data.forums.loading}
-            <span class="mt-1 block h-3.5 w-32 animate-pulse rounded bg-sunken/75" aria-hidden="true"></span>
+            <span class="mt-1 block h-3.5 w-32 animate-pulse rounded-sm bg-sunken/75" aria-hidden="true"></span>
           {/if}
           {#if userLevel && userLevel.levelup_score > 0}
             <div class="mt-1 flex max-w-[220px] items-center gap-2" data-testid="forum-level-progress">
@@ -287,7 +287,7 @@
             {/if}
           </div>
         {:else}
-          <span class="mt-1 block h-3 w-28 animate-pulse rounded bg-sunken/75" aria-hidden="true"></span>
+          <span class="mt-1 block h-3 w-28 animate-pulse rounded-sm bg-sunken/75" aria-hidden="true"></span>
         {/if}
       </div>
 

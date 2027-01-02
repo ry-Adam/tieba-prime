@@ -1,6 +1,6 @@
 {
   "name": "@tieba-prime/web",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "lint": "oxlint -D correctness src && eslint src",
+    "lint": "oxlint -D correctness src && eslint src --max-warnings=0",
     "test:unit": "node --test src/tests/*.test.mjs",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/lib/**' --test-coverage-exclude='src/tests/**' src/tests/*.test.mjs"
   },

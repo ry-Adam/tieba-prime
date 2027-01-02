@@ -116,6 +116,7 @@
   const localByTid = $derived(new Map(localItems.map((item) => [item.tid, item])));
 
   const mergedAll = $derived.by<DisplayBookmark[]>(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local merge Map inside $derived.by
     const byTid = new Map<number, DisplayBookmark>();
     for (const off of officialItems) {
       byTid.set(off.tid, fromOfficial(off, localByTid.get(off.tid)));
@@ -398,11 +399,11 @@
       <div class="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel" aria-busy="true" aria-label="正在加载收藏">
         {#each [0, 1, 2, 3, 4] as row (row)}
           <div class="space-y-2.5 px-4 py-3.5">
-            <span class="block h-4 w-4/5 animate-pulse rounded bg-sunken"></span>
+            <span class="block h-4 w-4/5 animate-pulse rounded-sm bg-sunken"></span>
             <div class="flex items-center gap-2">
               <span class="h-4 w-16 animate-pulse rounded-full bg-sunken"></span>
-              <span class="h-3.5 w-20 animate-pulse rounded bg-sunken/80"></span>
-              <span class="ml-auto h-3.5 w-14 animate-pulse rounded bg-sunken/70"></span>
+              <span class="h-3.5 w-20 animate-pulse rounded-sm bg-sunken/80"></span>
+              <span class="ml-auto h-3.5 w-14 animate-pulse rounded-sm bg-sunken/70"></span>
             </div>
           </div>
         {/each}

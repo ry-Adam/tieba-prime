@@ -209,7 +209,7 @@
         </div>
       {:else if !data.forums.loaded}
         <div class="space-y-2.5 p-4" aria-busy="true" aria-label="正在加载管辖贴吧">
-          <span class="block h-4 w-32 skeleton rounded"></span>
+          <span class="block h-4 w-32 skeleton rounded-sm"></span>
           <span class="block h-10 w-full skeleton rounded-xl"></span>
         </div>
       {:else if managedForums.length > 0}

@@ -2,6 +2,7 @@
 
 pub mod builtin_kurisu;
 mod confirm;
+mod context_overflow;
 mod dsml_filter;
 mod executor;
 mod executor_chat;
@@ -9,6 +10,7 @@ mod llm_round;
 mod prompt;
 pub mod rp_assemble;
 pub mod rp_import;
+mod rp_turn;
 mod think_filter;
 mod tool_labels;
 mod tools_catalog;
@@ -38,12 +40,17 @@ pub use confirm::{
     requires_forced_confirm, sanitize_ui_context, strip_url_query_and_fragment,
     validate_tool_arguments,
 };
+pub use context_overflow::{
+    estimate_tool_tokens, is_context_length_exceeded_error, parse_upstream_context_limit,
+};
 pub use executor::AssistantOrchestrator;
+pub use rp_turn::{resolve_rp_effective_provider, rp_reserved_input_tokens};
 pub use rp_assemble::{
     RP_BUILDER_METHODOLOGY, RP_TIEBA_TOOLS_GUIDANCE, RP_WEB_SEARCH_GUIDANCE, RpAssembleInput,
     RpAssembleOutput, RpMacroContext, WEB_SEARCH_GUIDANCE, apply_mvu_update_blocks,
-    apply_rp_cleaners, assemble_rp_messages, build_reply_length_cue, builtin_rp_presets,
-    expand_rp_macros, parse_st_regex_pattern, parse_st_regex_pattern_with_global,
+    apply_reply_length_to_messages, apply_rp_cleaners, assemble_rp_messages,
+    build_reply_length_cue, build_reply_length_turn_anchor, builtin_rp_presets, expand_rp_macros,
+    parse_st_regex_pattern, parse_st_regex_pattern_with_global, resolve_effective_reply_length,
     scope_rp_cleaners,
 };
 pub use rp_import::{
@@ -262,6 +269,8 @@ pub struct RpChatOutcome {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_context;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]

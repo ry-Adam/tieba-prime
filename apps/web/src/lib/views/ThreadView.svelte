@@ -266,11 +266,13 @@
   }
 
   function mergeThreadPosts(existing: PostItem[], incoming: PostItem[], prepend: boolean): PostItem[] {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup Map inside pure helper
     const incomingByPid = new Map<number, PostItem>();
     for (const p of incoming) {
       if (p.pid > 0) incomingByPid.set(p.pid, p);
     }
     if (prepend) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside pure helper
       const seen = new Set<number>();
       const out: PostItem[] = [];
       for (const p of incoming) {
@@ -283,6 +285,7 @@
       }
       return out;
     }
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside pure helper
     const existingPids = new Set<number>();
     const out = existing.map((p) => {
       if (p.pid > 0) {

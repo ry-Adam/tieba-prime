@@ -17,8 +17,8 @@ crates/engine/src/
 ├── replay/                # Historical dry-run replay comparison helpers
 ├── rules/                 # BrowseControl + InterestRadar + ForumPatrol evaluation & PromptAssembler
 ├── catalog.rs             # Model provider catalog (catalog/provider_catalog.json)
-├── llm/                   # 4-protocol LLM client (OpenAI, Anthropic, Gemini, Ollama), routing & budget
-├── assistant/             # AssistantOrchestrator, 107-tool catalog, permissions, prompt & think_filter
+├── llm/                   # 4-protocol LLM client (OpenAI, Anthropic, Gemini, Ollama), routing, budget, thinking & transcribe
+├── assistant/             # AssistantOrchestrator, 113-tool catalog, RP assembly/import/turn, context_overflow, permissions, prompt & think_filter
 ├── assistant_playbook.rs  # Remote guidance addendum rendering
 └── notify/                # 11-channel NotificationDispatcher, aggregator, quiet hours & SSRF checks
 ```
@@ -66,12 +66,13 @@ crates/engine/src/
 - `evaluate_patrol_item(...)` checks `CircuitBreaker`, `dry_run`, and `is_protected_user` (bawu / whitelist), returning `PatrolOutcome::{Skipped, DryRunMatched, SendToReview, AutoExecute, CircuitBreakerTripped}`.
 - Provides `default_rule_presets() -> Vec<RulePreset>` (default patrol preset starts in `dry_run: true`).
 
-## 5. `llm/` — 4-Protocol LLM Client
+## 5. `llm/` — 4-Protocol LLM Client & Audio Transcription
 - Supports 4 `ModelProtocol` variants: OpenAI, Anthropic, Gemini, and Ollama.
-- Handles `ResolvedProvider` runtime credentials, streaming, role-based routing, and daily usage budget checks (`EngineError::BudgetExceeded`).
+- Handles `ResolvedProvider` runtime credentials, streaming, role-based routing (`routing.rs`), daily usage budget checks (`EngineError::BudgetExceeded`), thinking-effort guards (`thinking.rs`), and cloud STT audio transcription (`transcribe.rs`, OpenAI-compatible `/audio/transcriptions` & Gemini `inlineData`).
 
-## 6. `assistant/` — Orchestrator & 107-Tool Catalog
-- `tool_catalog()` combines `tools_catalog.rs` (41 specs) and `tools_catalog_ext.rs` (66 specs) for **107 structured tools** mapped to `AssistantPermissionDomain`.
+## 6. `assistant/` — Orchestrator, RP Engine & 113-Tool Catalog
+- `tool_catalog()` combines `tools_catalog.rs` (43 specs) and `tools_catalog_ext.rs` (70 specs) for **113 structured tools** mapped to `AssistantPermissionDomain`.
+- RP & context-window modules (`rp_assemble.rs`, `rp_import.rs`, `rp_turn.rs`, `context_overflow.rs`) handle SillyTavern character/preset/lorebook import/export, dynamic `max_context` / `max_tokens` history trimming, cross-protocol `reply_length` anchoring, and silent upstream context-overflow retries.
 - `AssistantOrchestrator` (`assistant/executor_chat.rs`):
   - Builds system prompt from `AssistantConfig.persona_instruction`, resolved knowledge block, optional memory/forum context, and isolated remote guidance addendum (`wrap_untrusted_content`).
   - Filters `<think>` blocks via `think_filter.rs`.

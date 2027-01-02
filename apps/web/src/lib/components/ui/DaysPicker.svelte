@@ -7,7 +7,6 @@
     detectedMax?: number;
   }
   let { value = $bindable(), max = MAX_BAN_DAYS, detectedMax = MAX_BAN_DAYS }: Props = $props();
-  // svelte-ignore state_referenced_locally
   let custom = $state(!(BAN_DAYS as readonly number[]).includes(value));
 </script>
 

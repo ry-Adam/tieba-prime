@@ -829,6 +829,7 @@ fn rp_sampling_overrides_apply_across_four_protocols_and_preserve_thinking_guard
         frequency_penalty: Some(0.3),
         repetition_penalty: Some(1.1),
         max_tokens: Some(1536),
+        max_context: None,
         stop: vec!["\nUser:".to_string()],
     };
     let msgs = vec![LlmMessage::user("hi")];

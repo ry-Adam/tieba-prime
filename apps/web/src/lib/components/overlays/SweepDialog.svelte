@@ -51,6 +51,7 @@
   const close = () => (ui.sweeping = null);
 
   const people = $derived.by<Person[]>(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local aggregation Map inside $derived.by
     const map = new Map<string, Person>();
     const add = (author: AuthorBrief, speech: Speech) => {
       if (!author.portrait || author.portrait === op) return;

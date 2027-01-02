@@ -47,6 +47,7 @@
     const current = new Set(
       [rawNick.trim(), realUserName].filter((v): v is string => Boolean(v)),
     );
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside $derived.by
     const seen = new Set<string>();
     const out: string[] = [];
     for (const raw of merged) {

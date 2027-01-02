@@ -1,5 +1,6 @@
 import { api } from '../api';
 import { desktop } from '../desktop-bridge';
+import { getBeijingDateKey } from '../utils/beijing-date';
 import type {
   BatchPlanProgress,
   ForumSyncProgressEvent,
@@ -25,6 +26,8 @@ class ProgressStore {
   manualForumSyncAccountId = $state<string | null>(null);
   signProgress = $state<SignProgressEvent | null>(null);
   signRunning = $state(false);
+  /** 当前内存签到状态归属的北京时间自然日（YYYY-MM-DD），跨日自动清零 */
+  signDateCst = $state<string>(getBeijingDateKey());
   /** 每个贴吧（fid）的实时签到状态，供进吧网格与顶部足迹即时亮绿勾 */
   signForumStatuses = $state<Record<number, string>>({});
   signStatuses = $state<SignAccountStatus[]>([]);
@@ -40,14 +43,33 @@ class ProgressStore {
   #bound = false;
 
   readonly signSummary = $derived.by(() => {
-    const rows = this.signStatuses;
+    const todayCst = this.signDateCst || getBeijingDateKey();
+    const rows = this.signStatuses.filter((r) => !r.sign_date_cst || r.sign_date_cst === todayCst);
     if (!rows.length) return null;
     const total = rows.reduce((s, r) => s + r.total_forums, 0);
     const signed = rows.reduce((s, r) => s + r.signed_count + r.already_signed_count, 0);
     const failed = rows.reduce((s, r) => s + r.failed_count, 0);
     const pending = rows.reduce((s, r) => s + r.pending_count, 0);
-    return { total, signed, failed, pending };
+    return { total, signed, failed, pending, dateCst: todayCst };
   });
+
+  /**
+   * 核对当前内存签到状态是否仍属于指定北京自然日；一旦跨日立即清空昨日已签映射与进度，
+   * 彻底杜绝应用隔夜驻留后仍展示昨日“已签 175/175”的假象。
+   */
+  ensureSignDateCurrent(dateCst: string = getBeijingDateKey()): boolean {
+    if (this.signDateCst === dateCst) return false;
+    this.signDateCst = dateCst;
+    this.signForumStatuses = {};
+    this.signProgress = null;
+    this.signRunning = false;
+    this.signStatuses = this.signStatuses.filter((s) => s.sign_date_cst === dateCst);
+    if (this.#signFadeTimer) {
+      clearTimeout(this.#signFadeTimer);
+      this.#signFadeTimer = null;
+    }
+    return true;
+  }
 
   bind(onForumSyncDone: () => void): void {
     if (this.#bound) return;
@@ -70,6 +92,9 @@ class ProgressStore {
     });
 
     events.on('sign_progress', (ev) => {
+      const evDate = ev.sign_date_cst || getBeijingDateKey();
+      if (evDate < this.signDateCst) return;
+      this.ensureSignDateCurrent(evDate);
       this.signProgress = ev;
       if (ev.current_fid !== null && ev.current_fid !== undefined) {
         const fid = Number(ev.current_fid);
@@ -145,7 +170,22 @@ class ProgressStore {
     this.signLoading = true;
     try {
       const list = await api.sign.status();
+      const todayCst = list[0]?.sign_date_cst || getBeijingDateKey();
+      this.ensureSignDateCurrent(todayCst);
       this.signStatuses = list;
+      if (
+        !this.signRunning &&
+        list.length > 0 &&
+        list.every((s) => s.signed_count + s.already_signed_count === 0)
+      ) {
+        const next: Record<number, string> = {};
+        for (const [k, st] of Object.entries(this.signForumStatuses)) {
+          if (st !== 'success' && st !== 'already_signed') {
+            next[Number(k)] = st;
+          }
+        }
+        this.signForumStatuses = next;
+      }
       const sum = this.signSummary;
       if (sum && list.length > 0) {
         void desktop.updateTraySignSummary({
@@ -173,15 +213,18 @@ class ProgressStore {
     this.signRunning = running;
   }
 
-  /** 将快照或轮询拉取的各吧签到结果合并到实时状态表，并在完成时安全解除签到中状态 */
+  /** 将今日快照或轮询拉取的各吧签到结果合并到实时状态表，严格丢弃非今日日志，并在完成时安全解除签到中状态 */
   reconcileSignSnapshot(
-    items: Array<{ fid: number; status: string }>,
-    options?: { total?: number; done?: boolean },
+    items: Array<{ fid: number; status: string; sign_date_cst?: string }>,
+    options?: { total?: number; done?: boolean; dateCst?: string; replace?: boolean },
   ): void {
-    let changed = false;
-    const next = { ...this.signForumStatuses };
+    const todayCst = options?.dateCst || getBeijingDateKey();
+    this.ensureSignDateCurrent(todayCst);
+    let changed = Boolean(options?.replace && Object.keys(this.signForumStatuses).length > 0);
+    const next: Record<number, string> = options?.replace ? {} : { ...this.signForumStatuses };
     let completedCount = 0;
     for (const item of items) {
+      if (item.sign_date_cst && item.sign_date_cst !== todayCst) continue;
       const fid = Number(item.fid);
       if (fid <= 0 || !item.status) continue;
       if (
@@ -268,6 +311,7 @@ class ProgressStore {
     this.manualForumSyncAccountId = null;
     this.signProgress = null;
     this.signRunning = false;
+    this.signDateCst = getBeijingDateKey();
     this.signForumStatuses = {};
     this.signStatuses = [];
     this.batchPlans = {};

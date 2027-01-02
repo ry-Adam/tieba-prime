@@ -3,4 +3,8 @@
 /**
  * 可选采样参数覆盖（未设置字段保持模型供应商默认值）
  */
-export type RpSamplingParams = { temperature: number | null, top_p: number | null, top_k: number | null, min_p: number | null, presence_penalty: number | null, frequency_penalty: number | null, repetition_penalty: number | null, max_tokens: number | null, stop: Array<string>, };
+export type RpSamplingParams = { temperature: number | null, top_p: number | null, top_k: number | null, min_p: number | null, presence_penalty: number | null, frequency_penalty: number | null, repetition_penalty: number | null, max_tokens: number | null, 
+/**
+ * 上下文长度上限（对齐 SillyTavern `openai_max_context`）：设置后按「上下文 - 输出预留」从新到旧装入聊天历史
+ */
+max_context: number | null, stop: Array<string>, };

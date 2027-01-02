@@ -10,7 +10,7 @@
 
 <ListInput raw bind:values label="文字规律" placeholder="输入一条写法后按回车" />
 <p class="mt-1 text-[11px] text-ink-3">
-  用高级匹配模式描述一类文字。例如 <code class="rounded bg-sunken px-1 text-ink-2">加[vV微]\s*\w+</code> 能认出「加V abc123」「加微 abc123」。
+  用高级匹配模式描述一类文字。例如 <code class="rounded-sm bg-sunken px-1 text-ink-2">加[vV微]\s*\w+</code> 能认出「加V abc123」「加微 abc123」。
 </p>
 {#each problems as item (item.value)}
   <p class="mt-1 text-[11px] text-warn-text" role="alert"><span class="font-mono break-all">{item.value}</span> {item.problem}</p>

@@ -97,7 +97,7 @@
         </button>
         {#if tab.kind !== 'home'}
           <button
-            class="absolute right-0.5 flex size-4 items-center justify-center rounded text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-press hover:text-ink focus-visible:opacity-100 touch:opacity-100 {active
+            class="absolute right-0.5 flex size-4 items-center justify-center rounded-sm text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-press hover:text-ink focus-visible:opacity-100 touch:opacity-100 {active
               ? 'opacity-100'
               : ''}"
             aria-label="关闭 {tab.title}"

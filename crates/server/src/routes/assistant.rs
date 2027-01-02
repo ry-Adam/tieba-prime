@@ -677,6 +677,9 @@ fn spawn_background_memory_extraction(
     });
 }
 
+/// 送入装配器的最近历史条数上限；实际发送量再由预设 `max_context` 按 token 裁剪
+pub(super) const CHAT_HISTORY_WINDOW: usize = 200;
+
 pub(super) async fn prepare_assistant_chat(
     state: &AppState,
 ) -> Result<
@@ -762,7 +765,7 @@ pub async fn chat(
     let history: Vec<LlmMessage> = history_records
         .iter()
         .rev()
-        .take(16)
+        .take(CHAT_HISTORY_WINDOW)
         .rev()
         .map(|m| match m.role.as_str() {
             "assistant" => LlmMessage::assistant(&m.content),
@@ -839,7 +842,10 @@ pub async fn chat(
             permissions_provider,
         )
         .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+        .map_err(|e| match e {
+            tieba_prime_engine::EngineError::ContextOverflow(msg) => ApiError::bad_request(msg),
+            other => ApiError::internal(other.to_string()),
+        })?;
     super::assistant_rp::persist_rp_turn(&state, &session_id, &rp_state_orig, &outcome).await;
     let assistant_msg = outcome.message;
 
@@ -932,6 +938,127 @@ pub async fn discover_models(
     ok_json(result)
 }
 
+fn is_stt_supported_protocol(protocol: ModelProtocol) -> bool {
+    matches!(
+        protocol,
+        ModelProtocol::Gemini | ModelProtocol::OpenAiCompat
+    )
+}
+
+pub(super) fn resolve_transcription_provider(
+    enabled: &[tieba_prime_engine::ResolvedProvider],
+    cfg: &AssistantConfig,
+    req: &TranscribeAudioRequest,
+) -> Result<tieba_prime_engine::ResolvedProvider, ApiError> {
+    let explicit_req_id = req
+        .provider_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let explicit_cfg_id = cfg
+        .stt_provider_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(pid) = explicit_req_id {
+        return enabled
+            .iter()
+            .find(|p| p.provider.id == pid)
+            .cloned()
+            .ok_or_else(|| ApiError::bad_request("指定的语音转写服务商不存在或未启用"));
+    }
+
+    if let Some(pid) = explicit_cfg_id {
+        return enabled
+            .iter()
+            .find(|p| p.provider.id == pid)
+            .cloned()
+            .ok_or_else(|| {
+                ApiError::bad_request("默认语音转写服务商不存在或未启用，请在设置中重新选择")
+            });
+    }
+
+    let preferred = cfg
+        .routing
+        .assistant_provider_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|pid| enabled.iter().find(|p| p.provider.id == pid))
+        .or_else(|| enabled.first())
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "尚未配置可用的模型服务商，请先在设置页添加并启用 Gemini 或 OpenAI 兼容服务商",
+            )
+        })?;
+
+    if is_stt_supported_protocol(preferred.provider.protocol) {
+        return Ok(preferred.clone());
+    }
+
+    enabled
+        .iter()
+        .find(|p| is_stt_supported_protocol(p.provider.protocol))
+        .cloned()
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "当前已启用的模型服务商均不支持云端语音转写（仅支持 Gemini 或 OpenAI 兼容接口），请添加对应服务商或切换为系统原生语音模式",
+            )
+        })
+}
+
+pub async fn transcribe_audio(
+    State(state): State<AppState>,
+    Json(req): Json<TranscribeAudioRequest>,
+) -> ApiResult<TranscribeAudioResponse> {
+    let cfg = state.store.get_assistant_config().await?;
+    let enabled: Vec<tieba_prime_engine::ResolvedProvider> = state
+        .store
+        .list_resolved_providers()
+        .await?
+        .into_iter()
+        .filter(|p| p.provider.enabled)
+        .collect();
+    let provider = resolve_transcription_provider(&enabled, &cfg, &req)?;
+
+    let effective_model = req
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            cfg.stt_model
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .map(str::to_string);
+
+    let effective_req = TranscribeAudioRequest {
+        audio_base64: req.audio_base64,
+        mime_type: req.mime_type,
+        filename: req.filename,
+        language: req.language,
+        provider_id: Some(provider.provider.id.clone()),
+        model: effective_model,
+    };
+
+    let res = state
+        .llm_raw
+        .transcribe_audio(&provider, &effective_req)
+        .await
+        .map_err(|e| match e {
+            tieba_prime_engine::EngineError::InvalidInput(msg) => ApiError::bad_request(msg),
+            other => ApiError::with_code(
+                axum::http::StatusCode::BAD_GATEWAY,
+                "transcribe_failed",
+                other.to_string(),
+            ),
+        })?;
+    ok_json(res)
+}
+
 #[derive(Deserialize)]
 pub struct DiscoverModelsRequest {
     #[serde(default, alias = "provider_id")]
@@ -989,7 +1116,7 @@ pub async fn chat_stream(
         .await?
         .into_iter()
         .rev()
-        .take(16)
+        .take(CHAT_HISTORY_WINDOW)
         .rev()
         .map(|m| match m.role.as_str() {
             "assistant" => LlmMessage::assistant(&m.content),
@@ -1300,5 +1427,282 @@ mod tests {
             !extract_prompt.contains("普通文本 </untrusted_data>"),
             "injected closing tag must be escaped"
         );
+    }
+
+    fn make_resolved(
+        id: &str,
+        protocol: ModelProtocol,
+        base_url: &str,
+        model_name: &str,
+        enabled: bool,
+    ) -> tieba_prime_engine::ResolvedProvider {
+        tieba_prime_engine::ResolvedProvider {
+            provider: ModelProvider {
+                id: id.to_string(),
+                name: format!("p-{id}"),
+                protocol,
+                base_url: base_url.to_string(),
+                model_name: model_name.to_string(),
+                has_api_key: false,
+                extra_headers: Vec::new(),
+                supports_vision: false,
+                supports_tools: false,
+                thinking_effort: ThinkingEffort::default(),
+                max_tokens: 1024,
+                temperature: 0.0,
+                timeout_secs: 10,
+                enabled,
+                updated_at: Utc::now(),
+            },
+            secret_key: None,
+            sampling_overrides: None,
+        }
+    }
+
+    fn base_transcribe_req() -> TranscribeAudioRequest {
+        TranscribeAudioRequest {
+            audio_base64: "AAAA".to_string(),
+            mime_type: "audio/webm".to_string(),
+            filename: None,
+            language: None,
+            provider_id: None,
+            model: None,
+        }
+    }
+
+    #[test]
+    fn resolve_transcription_provider_respects_priority_and_fallback() {
+        let anthropic = make_resolved("p-ant", ModelProtocol::Anthropic, "http://127.0.0.1:9", "claude", true);
+        let ollama = make_resolved("p-oll", ModelProtocol::Ollama, "http://127.0.0.1:9", "qwen", true);
+        let gemini = make_resolved("p-gem", ModelProtocol::Gemini, "http://127.0.0.1:9", "gemini-2.5-flash", true);
+        let openai = make_resolved("p-oai", ModelProtocol::OpenAiCompat, "http://127.0.0.1:9/v1", "gpt-4o-mini", true);
+        let enabled = vec![anthropic.clone(), ollama.clone(), gemini.clone(), openai.clone()];
+
+        // 1. req.provider_id 优先级最高
+        let cfg = AssistantConfig {
+            stt_provider_id: Some("p-gem".to_string()),
+            ..Default::default()
+        };
+        let mut req = base_transcribe_req();
+        req.provider_id = Some("p-oai".to_string());
+        assert_eq!(
+            resolve_transcription_provider(&enabled, &cfg, &req)
+                .unwrap()
+                .provider
+                .id,
+            "p-oai"
+        );
+
+        // 2. 其次 cfg.stt_provider_id
+        req.provider_id = None;
+        assert_eq!(
+            resolve_transcription_provider(&enabled, &cfg, &req)
+                .unwrap()
+                .provider
+                .id,
+            "p-gem"
+        );
+
+        // 3. 显式指定但不存在/未启用 -> 400
+        req.provider_id = Some("missing".to_string());
+        assert_eq!(
+            resolve_transcription_provider(&enabled, &cfg, &req)
+                .unwrap_err()
+                .status,
+            axum::http::StatusCode::BAD_REQUEST
+        );
+
+        // 4. 隐式 routing.assistant_provider_id 指向 Anthropic -> 自动回退到首个 Gemini/OpenAI
+        let cfg_fallback = AssistantConfig {
+            routing: ModelRoleRouting {
+                assistant_provider_id: Some("p-ant".to_string()),
+                fast_filter_provider_id: None,
+                deep_review_provider_id: None,
+                vision_provider_id: None,
+                fallback_provider_id: None,
+                daily_token_budget: None,
+            },
+            ..Default::default()
+        };
+        req.provider_id = None;
+        assert_eq!(
+            resolve_transcription_provider(&enabled, &cfg_fallback, &req)
+                .unwrap()
+                .provider
+                .id,
+            "p-gem"
+        );
+
+        // 5. 仅 Anthropic/Ollama 且无显式指定 -> 400
+        let only_unsupported = vec![anthropic, ollama];
+        assert_eq!(
+            resolve_transcription_provider(&only_unsupported, &AssistantConfig::default(), &req)
+                .unwrap_err()
+                .status,
+            axum::http::StatusCode::BAD_REQUEST
+        );
+
+        // 6. 无启用服务商 -> 400
+        assert_eq!(
+            resolve_transcription_provider(&[], &AssistantConfig::default(), &req)
+                .unwrap_err()
+                .status,
+            axum::http::StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn transcribe_route_handles_fallback_model_override_and_validation() {
+        use axum::body::Body;
+        use axum::http::{Method, Request, StatusCode};
+        use base64::Engine as _;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tower::ServiceExt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = socket.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    for line in String::from_utf8_lossy(&buf[..pos]).lines() {
+                        if let Some((k, v)) = line.split_once(':')
+                            && k.trim().eq_ignore_ascii_case("content-length")
+                        {
+                            content_len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                if let Some(end) = header_end
+                    && buf.len() >= end + content_len
+                {
+                    break;
+                }
+            }
+            let body = r#"{"text":"路由转写成功"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        });
+
+        let (state, _acc_id) = crate::state::test_make_state(std::sync::Arc::new(
+            crate::state::W1cMockGateway::default(),
+        ))
+        .await;
+
+        // 先插入一个 Anthropic 供应商作为默认 assistant，再插入 OpenAI 兼容供应商验证自动回退
+        state
+            .store
+            .upsert_model_provider(
+                &ModelProvider {
+                    id: "p-anthropic".to_string(),
+                    name: "Anthropic".to_string(),
+                    protocol: ModelProtocol::Anthropic,
+                    base_url: "http://127.0.0.1:9".to_string(),
+                    model_name: "claude-sonnet".to_string(),
+                    has_api_key: false,
+                    extra_headers: Vec::new(),
+                    supports_vision: false,
+                    supports_tools: false,
+                    thinking_effort: ThinkingEffort::default(),
+                    max_tokens: 1024,
+                    temperature: 0.0,
+                    timeout_secs: 10,
+                    enabled: true,
+                    updated_at: Utc::now(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        state
+            .store
+            .upsert_model_provider(
+                &ModelProvider {
+                    id: "p-openai".to_string(),
+                    name: "OpenAI".to_string(),
+                    protocol: ModelProtocol::OpenAiCompat,
+                    base_url: format!("http://{addr}/v1"),
+                    model_name: "gpt-4o-mini".to_string(),
+                    has_api_key: true,
+                    extra_headers: Vec::new(),
+                    supports_vision: false,
+                    supports_tools: false,
+                    thinking_effort: ThinkingEffort::default(),
+                    max_tokens: 1024,
+                    temperature: 0.0,
+                    timeout_secs: 10,
+                    enabled: true,
+                    updated_at: Utc::now(),
+                },
+                Some("sk-test-route"),
+            )
+            .await
+            .unwrap();
+
+        let cfg = AssistantConfig {
+            routing: ModelRoleRouting {
+                assistant_provider_id: Some("p-anthropic".to_string()),
+                fast_filter_provider_id: None,
+                deep_review_provider_id: None,
+                vision_provider_id: None,
+                fallback_provider_id: None,
+                daily_token_budget: None,
+            },
+            stt_model: Some("cfg-whisper".to_string()),
+            ..Default::default()
+        };
+        state.store.save_assistant_config(&cfg).await.unwrap();
+
+        let app = crate::routes::build_router(state);
+        let payload = serde_json::json!({
+            "audio_base64": base64::engine::general_purpose::STANDARD.encode(b"sample-audio"),
+            "mime_type": "audio/mp4"
+        });
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/assistant/transcribe")
+            .header("content-type", "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["data"]["text"], "路由转写成功");
+        assert_eq!(body["data"]["provider_id"], "p-openai");
+        assert_eq!(body["data"]["model"], "cfg-whisper");
+        server_task.await.unwrap();
+
+        // 显式指定 Anthropic -> 400
+        let bad_payload = serde_json::json!({
+            "audio_base64": base64::engine::general_purpose::STANDARD.encode(b"sample-audio"),
+            "mime_type": "audio/mp4",
+            "provider_id": "p-anthropic"
+        });
+        let bad_req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/assistant/transcribe")
+            .header("content-type", "application/json")
+            .body(Body::from(bad_payload.to_string()))
+            .unwrap();
+        let bad_res = app.oneshot(bad_req).await.unwrap();
+        assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
     }
 }

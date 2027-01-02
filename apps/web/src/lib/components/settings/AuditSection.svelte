@@ -57,6 +57,7 @@
 
   /** 合并持久化索引与当前会话里编辑过的备注 */
   const whitelistItems = $derived.by((): WhitelistEntry[] => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local merge Map inside $derived.by
     const map = new Map<string, WhitelistEntry>();
     for (const item of data.whitelist) {
       map.set(item.portrait, item);

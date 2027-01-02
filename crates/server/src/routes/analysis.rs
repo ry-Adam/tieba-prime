@@ -89,15 +89,26 @@ async fn optional_account(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SignForumsQuery {
+    #[serde(default)]
+    pub account_id: Option<String>,
+    #[serde(default)]
+    pub refresh: Option<bool>,
+}
+
 /// `GET /api/sign/forums`：拉取全量已关注吧及实时签到状态、等级、经验、连签天数。
 pub async fn get_sign_forums(
     State(state): State<AppState>,
-    Query(q): Query<AccountQuery>,
+    Query(q): Query<SignForumsQuery>,
 ) -> ApiResult<SignForumListSnapshot> {
     let acc = optional_account(&state, q.account_id.as_deref()).await?;
     let Some(acc) = acc else {
         return ok_json(SignForumListSnapshot::default());
     };
+    if q.refresh.unwrap_or(false) {
+        state.read_cache.invalidate_sign_list();
+    }
     let snapshot = state
         .tieba
         .get_forum_list_for_sign(&acc.bduss)

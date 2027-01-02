@@ -77,7 +77,7 @@
 
 - 提问时附带当前帖子作为上下文，也可以粘贴截图
 - 可导入 SillyTavern 角色卡（`.png` / `.json` / `.charx` / `.webp`）、世界书与预设，整卡导出为 PNG 或 JSON
-- 107 个结构化工具，兼容 OpenAI、Anthropic、Gemini、Ollama 协议；吧务类工具调用一律弹确认卡
+- 113 个结构化工具，兼容 OpenAI、Anthropic、Gemini、Ollama 协议；支持语音输入转写（云端 STT 与系统语音识别）及 RP 上下文预算控制；吧务类工具调用一律弹确认卡
 - 帖子、回复、昵称、签名进入模型前加边界标签隔离
 
 角色卡、世界书与预设可分享至 [GitHub Discussions](https://github.com/ry-Adam/tieba-prime/discussions)，发帖前请阅读[置顶说明](https://github.com/ry-Adam/tieba-prime/discussions/1)。附件不要包含 `BDUSS`、`STOKEN`、Cookie、API Key 或本地路径。
@@ -155,7 +155,7 @@
 ### 环境要求
 - **Rust**：1.88+（Edition 2024，Docker 镜像使用 `rust:1.94-bookworm`），不需要 OpenSSL 开发库
 - **Node.js**：22+
-- **pnpm**：10+
+- **pnpm**：12+（仓库 `packageManager` 锁定 `pnpm@12.14.0`）
 
 ### 本地运行（Web + Rust 服务）
 
@@ -255,7 +255,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 | :--- | :--- | :--- | :--- |
 | GitHub CI | `.github/workflows/ci.yml` | Rust Clippy 和工作区测试、依赖纯净度、前端 lint / 类型 / 单测 / 构建、Playwright Fixture E2E、Electron 真窗口、Docker 健康检查、Windows 交叉编译、迁移兼容性 | 否（本地 Mock OpenAI 与 fixture 数据） |
 | Android 模拟器 CI | `.github/workflows/android-emulator.yml` | x86_64 KVM 模拟器运行调试插桩测试与 R8 Release 启动冒烟 | 否 |
-| 覆盖率 | `.github/workflows/coverage.yml` | Web / 桌面端 Node 覆盖率和 Rust `cargo-llvm-cov` 下限 | 否 |
+| 覆盖率 | `.github/workflows/coverage.yml` | Web / 桌面端 Node 覆盖率与 Rust `cargo-llvm-cov` 强制下限（35% 行 / 30% 函数初始防退化阈值） | 否 |
 | 本地只读真号验收 | `tests/real-smoke/mobile-touch-ime.mjs` | 移动端触控与半屏软键盘布局；需设 `TIEBA_PRIME_TEST_GUARD=1`，默认拦截写请求 | 仅维护者本机，不运行于公开 CI |
 | 本地写操作冒烟 | `crates/tieba/tests/smoke_real_tieba.rs` | 用专用测试吧与小号测试封禁 / 解封 | 仅维护者本机，不运行于公开 CI |
 
@@ -286,6 +286,8 @@ tieba-prime/
 ## 更多文档
 
 - [安全策略与信任说明（凭据加密、联网边界、签名校验、漏洞反馈）](SECURITY.md)
+- [威胁模型与生产可靠性手册（信任边界、攻击面缓解、失败模式与局限）](docs/THREAT_MODEL_AND_RELIABILITY.md)
+- [工程方法论与 AI 辅助高密度交付实践（分层契约、缺陷复盘与多端溯源）](docs/ENGINEERING_WORKFLOW.md)
 - [接口契约摘要（REST + WebSocket）](docs/API_CONTRACT.md)
 - [服务端架构说明](docs/SERVER_SPEC.md)
 - [规则与助手引擎说明](docs/ENGINE_SPEC.md)

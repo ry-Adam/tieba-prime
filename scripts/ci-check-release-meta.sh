@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> [release-meta] 1/4 Verify version parity across Cargo/Node/Tauri manifests (SSOT)"
+echo "==> [release-meta] 1/5 Verify version parity across Cargo/Node/Tauri manifests (SSOT)"
 python3 - <<'PY'
 import json
 import os
@@ -71,7 +71,7 @@ else:
     print(f"  [OK] All manifests match canonical version '{canonical}'")
 PY
 
-echo "==> [release-meta] 2/4 Verify packageManager (pnpm) and Node version parity"
+echo "==> [release-meta] 2/5 Verify packageManager (pnpm) and Node version parity"
 python3 - <<'PY'
 import json
 import pathlib
@@ -135,7 +135,7 @@ if wf_errors:
 print(f"  [OK] pnpm@{pnpm_ver} and Node {node_major} aligned across package.json, Dockerfile, scripts, and workflows")
 PY
 
-echo "==> [release-meta] 3/4 Verify markdown relative links and #anchors"
+echo "==> [release-meta] 3/5 Verify markdown relative links and #anchors"
 python3 - <<'PY'
 import pathlib
 import re
@@ -251,7 +251,7 @@ if errors:
 print(f"  [OK] Checked {len(targets)} markdown document(s); zero broken relative links or anchors")
 PY
 
-echo "==> [release-meta] 4/4 Lightweight secret-leak guard (tracked files, redacted)"
+echo "==> [release-meta] 4/5 Lightweight secret-leak guard (tracked files, redacted)"
 python3 - <<'PY'
 import pathlib
 import re
@@ -310,6 +310,85 @@ if findings:
     sys.exit(1)
 
 print(f"  [OK] Scanned {scanned} file(s); zero secret patterns matched")
+PY
+
+echo "==> [release-meta] 5/5 Verify key documentation counts & security facts against source (doc-drift guard)"
+python3 - <<'PY'
+import pathlib
+import re
+import sys
+
+errors = []
+
+# 1. AI assistant structured tool count (tools_catalog.rs + tools_catalog_ext.rs)
+def count_tool_specs(path: str) -> int:
+    text = pathlib.Path(path).read_text(encoding="utf-8")
+    return len(re.findall(r'(?<!fn\s)\bspec\s*\(\s*"[^"]+"', text))
+
+tools_main = count_tool_specs("crates/engine/src/assistant/tools_catalog.rs")
+tools_ext = count_tool_specs("crates/engine/src/assistant/tools_catalog_ext.rs")
+tools_total = tools_main + tools_ext
+
+readme_text = pathlib.Path("README.md").read_text(encoding="utf-8")
+m_readme_tools = re.search(r"(\d+)\s*个结构化工具", readme_text)
+if not m_readme_tools or int(m_readme_tools.group(1)) != tools_total:
+    got = m_readme_tools.group(1) if m_readme_tools else "<missing>"
+    errors.append(f"README.md tool count '{got}' != source ({tools_total})")
+
+engine_spec_text = pathlib.Path("docs/ENGINE_SPEC.md").read_text(encoding="utf-8")
+m_eng_tools = re.search(r"\*\*(\d+)\s+structured tools\*\*", engine_spec_text)
+if not m_eng_tools or int(m_eng_tools.group(1)) != tools_total:
+    got = m_eng_tools.group(1) if m_eng_tools else "<missing>"
+    errors.append(f"docs/ENGINE_SPEC.md tool count '{got}' != source ({tools_total})")
+m_eng_split = re.search(r"tools_catalog\.rs`\s*\((\d+)\s+specs\)\s+and\s+`tools_catalog_ext\.rs`\s*\((\d+)\s+specs\)", engine_spec_text)
+if not m_eng_split or (int(m_eng_split.group(1)), int(m_eng_split.group(2))) != (tools_main, tools_ext):
+    got = f"{m_eng_split.group(1)}+{m_eng_split.group(2)}" if m_eng_split else "<missing>"
+    errors.append(f"docs/ENGINE_SPEC.md tool split '{got}' != source ({tools_main}+{tools_ext})")
+
+# 2. Backend /api/* route path count (routes/mod.rs)
+routes_text = pathlib.Path("crates/server/src/routes/mod.rs").read_text(encoding="utf-8")
+route_paths = len(re.findall(r'\.route\(\s*"(/api/[^"]+)"', routes_text))
+
+api_contract_text = pathlib.Path("docs/API_CONTRACT.md").read_text(encoding="utf-8")
+m_contract_routes = re.search(r"共注册\s*(\d+)\s*条\s*`/api/\*`\s*路径", api_contract_text)
+if not m_contract_routes or int(m_contract_routes.group(1)) != route_paths:
+    got = m_contract_routes.group(1) if m_contract_routes else "<missing>"
+    errors.append(f"docs/API_CONTRACT.md route path count '{got}' != source ({route_paths})")
+
+server_spec_text = pathlib.Path("docs/SERVER_SPEC.md").read_text(encoding="utf-8")
+m_server_routes = re.search(r"(\d+)-path\s+\(\d+-method\)\s+Axum router", server_spec_text)
+if not m_server_routes or int(m_server_routes.group(1)) != route_paths:
+    got = m_server_routes.group(1) if m_server_routes else "<missing>"
+    errors.append(f"docs/SERVER_SPEC.md route path count '{got}' != source ({route_paths})")
+
+# 3. SQLite table count (sqlite/0001_init.sql U db/migrations.rs)
+def extract_tables(path: str) -> set[str]:
+    text = pathlib.Path(path).read_text(encoding="utf-8")
+    return set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+([a-zA-Z0-9_]+)", text, re.I))
+
+sqlite_tables = extract_tables("crates/server/migrations/sqlite/0001_init.sql") | extract_tables("crates/server/src/db/migrations.rs")
+m_server_tables = re.search(r"## Database Schema \((\d+) Tables\)", server_spec_text)
+if not m_server_tables or int(m_server_tables.group(1)) != len(sqlite_tables):
+    got = m_server_tables.group(1) if m_server_tables else "<missing>"
+    errors.append(f"docs/SERVER_SPEC.md table count '{got}' != source ({len(sqlite_tables)})")
+
+# 4. Security & architecture factual guards across repository docs
+if re.search(r"optional\s+admin\s+password", server_spec_text, re.I):
+    errors.append("docs/SERVER_SPEC.md must not describe cloud admin password as optional (fail-closed auth)")
+for doc_path in [pathlib.Path("README.md"), pathlib.Path("CONTRIBUTING.md"), pathlib.Path("SECURITY.md"), *sorted(pathlib.Path("docs").rglob("*.md"))]:
+    if doc_path.is_file() and "apps/mobile/src-tauri/src/bridge.rs" in doc_path.read_text(encoding="utf-8", errors="ignore"):
+        errors.append(f"{doc_path} references nonexistent apps/mobile/src-tauri/src/bridge.rs (use lib.rs)")
+
+if errors:
+    print("ERROR: Documentation drift detected:", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+
+print(
+    f"  [OK] Docs aligned with source: {tools_total} tools ({tools_main}+{tools_ext}), "
+    f"{route_paths} /api/* route paths, {len(sqlite_tables)} SQLite tables, security facts verified"
+)
 PY
 
 echo "✅ Release metadata checks passed!"

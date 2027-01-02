@@ -22,11 +22,37 @@ pub(super) fn is_blocked_metadata_or_link_local(ip: IpAddr) -> bool {
                 || v4.is_multicast()
                 || oct[0] == 0
                 || (oct[0] == 100 && (64..=127).contains(&oct[1]))
+                || oct[0] >= 240
         }
         IpAddr::V6(v6) => {
+            let seg = v6.segments();
+            // 保留 ::1（本地 Ollama 等），仅检查非 ::1 的 IPv4-compatible / 6to4 / NAT64 映射地址
+            let is_compat_v4 = !v6.is_loopback()
+                && seg[..6] == [0; 6]
+                && (seg[6] != 0 || seg[7] != 0)
+                && is_blocked_metadata_or_link_local(IpAddr::V4(std::net::Ipv4Addr::new(
+                    (seg[6] >> 8) as u8,
+                    seg[6] as u8,
+                    (seg[7] >> 8) as u8,
+                    seg[7] as u8,
+                )));
+            let is_6to4_blocked = seg[0] == 0x2002
+                && is_blocked_metadata_or_link_local(IpAddr::V4(std::net::Ipv4Addr::new(
+                    (seg[1] >> 8) as u8,
+                    seg[1] as u8,
+                    (seg[2] >> 8) as u8,
+                    seg[2] as u8,
+                )));
+            let is_nat64_blocked = seg[0] == 0x0064
+                && seg[1] == 0xff9b
+                && (seg[2] == 0x0000 || seg[2] == 0x0001);
             v6.is_unicast_link_local()
                 || v6.is_unspecified()
                 || v6.is_multicast()
+                || (seg[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || is_nat64_blocked
+                || is_compat_v4
+                || is_6to4_blocked
                 || v6.to_ipv4_mapped()
                     .is_some_and(|v4| is_blocked_metadata_or_link_local(IpAddr::V4(v4)))
         }

@@ -2,6 +2,7 @@
   import Check from 'lucide-svelte/icons/check';
   import { uniqueKey } from '$lib/utils/dedupe';
   import { api, errorText } from '$lib/api';
+  import { getBeijingDateKey } from '$lib/utils/beijing-date';
   import Modal from '$lib/components/ui/Modal.svelte';
   import State from '$lib/components/ui/State.svelte';
   import Badge from '$lib/components/ui/Badge.svelte';
@@ -47,11 +48,27 @@
   async function refresh() {
     loading = true;
     try {
+      const todayCst = getBeijingDateKey();
+      progress.ensureSignDateCurrent(todayCst);
       const [, logList] = await Promise.all([
         progress.loadSignStatus(),
-        api.sign.logs({ limit: 80 }),
+        api.sign.logs({ date: todayCst, limit: 200 }),
       ]);
-      logs = logList;
+      // 仅展示今日（北京时间）的签到记录，杜绝昨日记录混入“今日签到明细”
+      logs = logList.filter((item) => item.sign_date_cst === todayCst);
+      const activeAccId = data.defaultAccount?.id;
+      if (activeAccId) {
+        progress.reconcileSignSnapshot(
+          logs
+            .filter((item) => item.account_id === activeAccId)
+            .map((item) => ({
+              fid: Number(item.fid),
+              status: item.status,
+              sign_date_cst: item.sign_date_cst,
+            })),
+          { dateCst: todayCst, replace: true },
+        );
+      }
     } catch (e) {
       ui.toast(errorText(e), 'danger');
     } finally {
@@ -73,6 +90,7 @@
         failed > 0 ? `补签完成：成功 ${signed} 个，失败 ${failed} 个` : `补签完成：新签 ${signed} 个`,
         failed > 0 ? 'info' : 'success',
       );
+      void data.loadSignForums(true);
       await refresh();
     } catch (e) {
       ui.toast(errorText(e), 'danger');
@@ -92,6 +110,7 @@
         `签到完成：新签 ${signed}，已签 ${already}${failed > 0 ? `，失败 ${failed}` : ''}`,
         failed > 0 ? 'info' : 'success',
       );
+      void data.loadSignForums(true);
       await refresh();
     } catch (e) {
       ui.toast(errorText(e), 'danger');
@@ -110,6 +129,9 @@
           : next.message || '签到未成功',
         next.status === 'success' || next.status === 'already_signed' ? 'success' : 'danger',
       );
+      if (next.status === 'success' || next.status === 'already_signed') {
+        data.markForumSigned(Number(entry.fid));
+      }
       await refresh();
     } catch (e) {
       ui.toast(errorText(e), 'danger');

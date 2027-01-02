@@ -104,11 +104,11 @@
           <span class="size-[34px] shrink-0 animate-pulse rounded-full bg-sunken"></span>
           <div class="min-w-0 flex-1 space-y-2">
             <div class="flex items-center gap-2">
-              <span class="h-3.5 w-24 animate-pulse rounded bg-sunken"></span>
-              <span class="h-3 w-12 animate-pulse rounded bg-sunken"></span>
+              <span class="h-3.5 w-24 animate-pulse rounded-sm bg-sunken"></span>
+              <span class="h-3 w-12 animate-pulse rounded-sm bg-sunken"></span>
             </div>
-            <span class="block h-3.5 w-11/12 animate-pulse rounded bg-sunken"></span>
-            <span class="block h-3.5 animate-pulse rounded bg-sunken {row === 1 ? 'w-3/4' : 'w-2/3'}"></span>
+            <span class="block h-3.5 w-11/12 animate-pulse rounded-sm bg-sunken"></span>
+            <span class="block h-3.5 animate-pulse rounded-sm bg-sunken {row === 1 ? 'w-3/4' : 'w-2/3'}"></span>
           </div>
         </div>
       {/each}

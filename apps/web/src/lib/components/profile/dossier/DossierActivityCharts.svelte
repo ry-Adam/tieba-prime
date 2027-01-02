@@ -28,7 +28,7 @@
         {#each [['recent', '近 12 周'], ['earlier', '更早']] as const as [value, label] (value)}
           <button
             type="button"
-            class="rounded px-2 leading-5 pointer-coarse:min-h-9 {range === value ? 'bg-raised font-medium text-accent-text shadow-sm' : 'text-ink-3 hover:text-ink'}"
+            class="rounded-sm px-2 leading-5 pointer-coarse:min-h-9 {range === value ? 'bg-raised font-medium text-accent-text shadow-sm' : 'text-ink-3 hover:text-ink'}"
             aria-pressed={range === value}
             onclick={() => onRangeChange(value)}>{label}</button
           >

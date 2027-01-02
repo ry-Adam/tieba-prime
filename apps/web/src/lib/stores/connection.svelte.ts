@@ -225,8 +225,7 @@ class ConnectionStore {
       this.#retry = null;
     }
     const mine = this.#attempt;
-    let task: Promise<void> | undefined;
-    task = (async () => {
+    const task: Promise<void> = (async () => {
       try {
         let endpointChanged = false;
         if (this.mode === 'local' && (desktop.available || mobile.available)) {
@@ -286,12 +285,13 @@ class ConnectionStore {
         if (typeof document === 'undefined' || document.visibilityState === 'visible') {
           this.#retry = setTimeout(() => void this.resumeCheck(), delay);
         }
-      } finally {
-        if (this.#resuming === task) this.#resuming = null;
       }
     })();
-    this.#resuming = task;
-    return task;
+    const wrapped: Promise<void> = task.finally(() => {
+      if (this.#resuming === wrapped) this.#resuming = null;
+    });
+    this.#resuming = wrapped;
+    return wrapped;
   }
 
   async refreshHealth(): Promise<void> {

@@ -189,8 +189,8 @@ test('资料页/关系子页/私信/本吧吧务管理/热议话题均具备 AI 
     new URL('../lib/components/assistant/AssistantComposer.svelte', import.meta.url),
     'utf8',
   );
-  assert.ok(composer.includes('assistant-reply-length'));
-  assert.ok(composer.includes('reply-length-'));
+  assert.equal(composer.includes('assistant-reply-length'), false);
+  assert.equal(composer.includes('reply-length-'), false);
 
   const settings = readFileSync(
     new URL('../lib/components/settings/AssistantSection.svelte', import.meta.url),

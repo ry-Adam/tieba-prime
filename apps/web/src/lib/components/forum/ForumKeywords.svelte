@@ -89,8 +89,10 @@
 
   const history = $derived(mode === 'history');
   const hitWordCounts = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read-only Map built inside $derived.by
     const counts = new Map<string, number>();
     for (const item of items) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside $derived.by
       const seen = new Set<string>();
       for (const kw of item.keywords ?? []) {
         const w = kw.trim();

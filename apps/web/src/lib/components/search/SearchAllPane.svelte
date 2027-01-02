@@ -59,8 +59,8 @@
           <div class="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3">
             <span class="block size-11 shrink-0 animate-pulse rounded-xl bg-sunken"></span>
             <div class="min-w-0 flex-1 space-y-1.5">
-              <span class="block h-4 w-24 animate-pulse rounded bg-sunken"></span>
-              <span class="block h-3 w-32 animate-pulse rounded bg-sunken/75"></span>
+              <span class="block h-4 w-24 animate-pulse rounded-sm bg-sunken"></span>
+              <span class="block h-3 w-32 animate-pulse rounded-sm bg-sunken/75"></span>
             </div>
             <span class="block h-7 w-14 shrink-0 animate-pulse rounded-full bg-sunken/80"></span>
           </div>
@@ -70,15 +70,15 @@
         {#each { length: 4 } as _, i (i)}
           <div class="space-y-2 px-4 py-3.5">
             <div class="flex items-center gap-2">
-              <span class="block h-4 animate-pulse rounded bg-sunken {i % 2 === 0 ? 'w-3/5' : 'w-2/3'}"></span>
+              <span class="block h-4 animate-pulse rounded-sm bg-sunken {i % 2 === 0 ? 'w-3/5' : 'w-2/3'}"></span>
               <span class="ml-auto block h-5 w-14 shrink-0 animate-pulse rounded-full bg-sunken/75"></span>
             </div>
-            <span class="block h-3.5 w-full animate-pulse rounded bg-sunken/75"></span>
-            <span class="block h-3.5 w-4/5 animate-pulse rounded bg-sunken/65"></span>
+            <span class="block h-3.5 w-full animate-pulse rounded-sm bg-sunken/75"></span>
+            <span class="block h-3.5 w-4/5 animate-pulse rounded-sm bg-sunken/65"></span>
             <div class="flex items-center gap-2 pt-0.5">
-              <span class="block h-3 w-16 animate-pulse rounded bg-sunken/70"></span>
-              <span class="block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
-              <span class="ml-auto block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
+              <span class="block h-3 w-16 animate-pulse rounded-sm bg-sunken/70"></span>
+              <span class="block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
+              <span class="ml-auto block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
             </div>
           </div>
         {/each}
@@ -94,14 +94,14 @@
     <!-- 相关吧 -->
     {#if forumsLoading && forumItems.length === 0}
       <section>
-        <div class="mb-2 h-4 w-16 animate-pulse rounded bg-sunken"></div>
+        <div class="mb-2 h-4 w-16 animate-pulse rounded-sm bg-sunken"></div>
         <div class="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
           {#each { length: 2 } as _, i (i)}
             <div class="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3">
               <span class="block size-11 shrink-0 animate-pulse rounded-xl bg-sunken"></span>
               <div class="min-w-0 flex-1 space-y-1.5">
-                <span class="block h-4 w-24 animate-pulse rounded bg-sunken"></span>
-                <span class="block h-3 w-32 animate-pulse rounded bg-sunken/75"></span>
+                <span class="block h-4 w-24 animate-pulse rounded-sm bg-sunken"></span>
+                <span class="block h-3 w-32 animate-pulse rounded-sm bg-sunken/75"></span>
               </div>
               <span class="block h-7 w-14 shrink-0 animate-pulse rounded-full bg-sunken/80"></span>
             </div>
@@ -139,20 +139,20 @@
     <!-- 相关贴 -->
     {#if postsLoading && postItems.length === 0}
       <section>
-        <div class="mb-2 h-4 w-16 animate-pulse rounded bg-sunken"></div>
+        <div class="mb-2 h-4 w-16 animate-pulse rounded-sm bg-sunken"></div>
         <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel max-md:rounded-none max-md:border-x-0">
           {#each { length: 3 } as _, i (i)}
             <div class="space-y-2 px-4 py-3.5">
               <div class="flex items-center gap-2">
-                <span class="block h-4 animate-pulse rounded bg-sunken {i % 2 === 0 ? 'w-2/3' : 'w-3/5'}"></span>
+                <span class="block h-4 animate-pulse rounded-sm bg-sunken {i % 2 === 0 ? 'w-2/3' : 'w-3/5'}"></span>
                 <span class="ml-auto block h-5 w-14 shrink-0 animate-pulse rounded-full bg-sunken/75"></span>
               </div>
-              <span class="block h-3.5 w-full animate-pulse rounded bg-sunken/75"></span>
-              <span class="block h-3.5 w-3/4 animate-pulse rounded bg-sunken/65"></span>
+              <span class="block h-3.5 w-full animate-pulse rounded-sm bg-sunken/75"></span>
+              <span class="block h-3.5 w-3/4 animate-pulse rounded-sm bg-sunken/65"></span>
               <div class="flex items-center gap-2 pt-0.5">
-                <span class="block h-3 w-16 animate-pulse rounded bg-sunken/70"></span>
-                <span class="block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
-                <span class="ml-auto block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
+                <span class="block h-3 w-16 animate-pulse rounded-sm bg-sunken/70"></span>
+                <span class="block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
+                <span class="ml-auto block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
               </div>
             </div>
           {/each}
@@ -181,19 +181,19 @@
     <!-- 相关用户 -->
     {#if usersLoading && sortedUsers.length === 0}
       <section>
-        <div class="mb-2 h-4 w-20 animate-pulse rounded bg-sunken"></div>
+        <div class="mb-2 h-4 w-20 animate-pulse rounded-sm bg-sunken"></div>
         <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel max-md:rounded-none max-md:border-x-0">
           {#each { length: 2 } as _, i (i)}
             <div class="flex items-center gap-3.5 px-4 py-3.5">
               <span class="block size-11 shrink-0 animate-pulse rounded-full bg-sunken"></span>
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex items-center gap-2">
-                  <span class="block h-4 w-24 animate-pulse rounded bg-sunken"></span>
-                  <span class="block h-4 w-12 animate-pulse rounded bg-sunken/75"></span>
+                  <span class="block h-4 w-24 animate-pulse rounded-sm bg-sunken"></span>
+                  <span class="block h-4 w-12 animate-pulse rounded-sm bg-sunken/75"></span>
                 </div>
-                <span class="block h-3 w-36 animate-pulse rounded bg-sunken/70"></span>
+                <span class="block h-3 w-36 animate-pulse rounded-sm bg-sunken/70"></span>
               </div>
-              <span class="block size-4 shrink-0 animate-pulse rounded bg-sunken/60"></span>
+              <span class="block size-4 shrink-0 animate-pulse rounded-sm bg-sunken/60"></span>
             </div>
           {/each}
         </div>

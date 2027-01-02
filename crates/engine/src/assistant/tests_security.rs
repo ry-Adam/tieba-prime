@@ -903,7 +903,7 @@ async fn call_llm_round_strips_think_tags_and_preserves_multi_chunk_signatures()
 
     let (tx, mut rx) = mpsc::channel(16);
     let provider = test_provider();
-    let resp = call_llm_round(&ChunkedMockLlm, &provider, &[], &[], Some(&tx))
+    let resp = call_llm_round(&ChunkedMockLlm, &provider, &[], &[], Some(&tx), &mut false)
         .await
         .expect("流式回合应成功");
     drop(tx);

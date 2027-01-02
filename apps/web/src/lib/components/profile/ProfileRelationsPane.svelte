@@ -87,7 +87,7 @@
       {#each [0, 1, 2, 3] as i (i)}
         <div class="flex items-center gap-3 px-4 py-2.5">
           <span class="block size-10 shrink-0 animate-pulse rounded-lg bg-sunken"></span>
-          <span class="block h-4 animate-pulse rounded bg-sunken {i % 2 === 0 ? 'w-28' : 'w-20'}"></span>
+          <span class="block h-4 animate-pulse rounded-sm bg-sunken {i % 2 === 0 ? 'w-28' : 'w-20'}"></span>
         </div>
       {/each}
     </div>
@@ -126,8 +126,8 @@
         <div class="flex items-center gap-3 px-4 py-3">
           <span class="block size-10 shrink-0 animate-pulse rounded-full bg-sunken"></span>
           <div class="min-w-0 flex-1 space-y-1.5">
-            <span class="block h-4 animate-pulse rounded bg-sunken {i % 2 === 0 ? 'w-24' : 'w-28'}"></span>
-            <span class="block h-3 w-36 animate-pulse rounded bg-sunken/70"></span>
+            <span class="block h-4 animate-pulse rounded-sm bg-sunken {i % 2 === 0 ? 'w-24' : 'w-28'}"></span>
+            <span class="block h-3 w-36 animate-pulse rounded-sm bg-sunken/70"></span>
           </div>
           <span class="block h-8 w-16 shrink-0 animate-pulse rounded-lg bg-sunken/80"></span>
         </div>

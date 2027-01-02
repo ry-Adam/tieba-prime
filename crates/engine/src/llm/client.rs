@@ -26,7 +26,7 @@ use super::thinking::{is_incompatible_param_400, strip_incompatible_params};
 use super::{LlmMessage, LlmResponse, LlmToolDef, ResolvedProvider};
 
 pub struct UniversalLlmClient {
-    http: reqwest::Client,
+    http: Result<reqwest::Client, String>,
 }
 
 impl Default for UniversalLlmClient {
@@ -41,12 +41,12 @@ impl UniversalLlmClient {
             .use_rustls_tls()
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .expect("初始化模型 HTTP 客户端失败");
+            .map_err(|e| format!("初始化模型 HTTP 客户端失败：{e}"));
         Self { http }
     }
 
     pub fn with_http_client(http: reqwest::Client) -> Self {
-        Self { http }
+        Self { http: Ok(http) }
     }
 
     pub(super)fn build_request_parts(
@@ -115,7 +115,12 @@ impl UniversalLlmClient {
     ) -> Result<(reqwest::Client, Url), EngineError> {
         let (parsed, pinned) = resolve_and_validate_provider_url(raw_url).await?;
         let Some((host, addrs)) = pinned else {
-            return Ok((self.http.clone(), parsed));
+            let client = self
+                .http
+                .as_ref()
+                .cloned()
+                .map_err(|e| EngineError::Llm(e.clone()))?;
+            return Ok((client, parsed));
         };
         let pinned_client = reqwest::Client::builder()
             .use_rustls_tls()

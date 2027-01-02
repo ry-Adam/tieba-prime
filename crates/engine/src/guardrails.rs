@@ -47,6 +47,12 @@ impl CircuitBreaker {
         now: DateTime<Utc>,
     ) -> bool {
         let mut buckets = lock_unpoisoned(&self.buckets);
+        if buckets.len() >= 256 {
+            buckets.retain(|_, q| {
+                Self::prune(q, now);
+                !q.is_empty()
+            });
+        }
         let queue = buckets.entry(key.to_string()).or_default();
         Self::prune(queue, now);
 

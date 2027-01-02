@@ -341,9 +341,16 @@ pub fn should_auto_open_browser(opts: &CliOptions, env: &dyn Fn(&str) -> Option<
     )
 }
 
+/// 判断运行模式是否属于需要强制鉴权与严格 Origin 策略的远端/自托管模式。
+pub(crate) fn is_strict_remote_mode(mode: &str) -> bool {
+    matches!(
+        mode.trim().to_ascii_lowercase().as_str(),
+        "cloud" | "cloud_server" | "self_hosted" | "self-hosted"
+    )
+}
+
 pub fn validate_standalone_config(cfg: &ServerConfig, allow_insecure_no_auth: bool) -> Result<()> {
-    let mode_lower = cfg.mode.trim().to_ascii_lowercase();
-    let is_cloud = mode_lower == "cloud" || mode_lower == "cloud_server";
+    let is_cloud = is_strict_remote_mode(&cfg.mode);
     let is_non_loopback = !is_loopback_host(&cfg.host);
 
     if (is_cloud || is_non_loopback) && !allow_insecure_no_auth {

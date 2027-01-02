@@ -15,6 +15,7 @@
   import AssistantHistoryPanel from './AssistantHistoryPanel.svelte';
   import AssistantMemoryPanel from './AssistantMemoryPanel.svelte';
   import { parseAssistantThinking, resolveThinkingDisplay } from '$lib/utils/assistant-thinking';
+  import type { AssistantConfigWithVoice, VoiceInputMode } from '$lib/utils/voice-input';
   import AssistantMessageList from './AssistantMessageList.svelte';
   import AssistantRpPanel from './AssistantRpPanel.svelte';
   import { copyText } from './clipboard';
@@ -33,6 +34,14 @@
   let fileInputEl = $state<HTMLInputElement>();
   let scroller = $state<HTMLElement>();
   let stick = $state(true);
+
+  // 软键盘 / 输入框改变聊天视口高度时的滚动锚定
+  let lastScrollerHeight = 0;
+  let suppressUnstickUntil = 0;
+  let focusPinUntil = 0;
+  let focusPinFrame = 0;
+  let focusPinTimers: ReturnType<typeof setTimeout>[] = [];
+  let resizeFrame = 0;
 
   let pendingImages = $state<PendingImageAttachment[]>([]);
   let processingImages = $state(false);
@@ -100,6 +109,22 @@
     !assistant.sending && !processingImages && (input.trim().length > 0 || pendingImages.length > 0),
   );
 
+  const voiceConfig = $derived(data.assistant.value as AssistantConfigWithVoice | null);
+  const enabledProviders = $derived(data.providers.value.filter((p) => p.enabled));
+  const enabledProtocols = $derived(enabledProviders.map((p) => p.protocol));
+  const activeProviderProtocol = $derived.by(() => {
+    const routedId = voiceConfig?.routing?.assistant_provider_id;
+    if (routedId) {
+      const match = enabledProviders.find((p) => p.id === routedId);
+      if (match) return match.protocol;
+    }
+    return enabledProviders[0]?.protocol ?? null;
+  });
+  const voiceMode = $derived<VoiceInputMode>(voiceConfig?.voice_input_mode ?? 'auto');
+  const voiceAutoSend = $derived(Boolean(voiceConfig?.voice_auto_send));
+  const sttProviderId = $derived(voiceConfig?.stt_provider_id ?? null);
+  const sttModel = $derived(voiceConfig?.stt_model ?? null);
+
   const streamingMsg = $derived(
     assistant.streamingId ? assistant.messages.find((m) => m.id === assistant.streamingId) : undefined,
   );
@@ -149,6 +174,80 @@
     void [assistant.messages.length, assistant.sending, streamTick, assistant.error, view];
     if (view !== 'chat' || !stick) return;
     void tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
+  });
+
+  function pinToBottom() {
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function handleScrollerResize() {
+    const el = scroller;
+    if (!el) return;
+    const prevHeight = lastScrollerHeight;
+    const nextHeight = el.clientHeight;
+    lastScrollerHeight = nextHeight;
+    const delta = prevHeight - nextHeight;
+    if (delta <= 0) return;
+
+    if (stick || Date.now() < focusPinUntil || el.scrollHeight - el.scrollTop - prevHeight < 80) {
+      suppressUnstickUntil = Date.now() + 260;
+      stick = true;
+      pinToBottom();
+      requestAnimationFrame(pinToBottom);
+    } else {
+      // 正在翻看历史：随视口收缩同步上移，保持原先可见的消息不被遮挡
+      suppressUnstickUntil = Date.now() + 200;
+      el.scrollTop = Math.min(Math.max(0, el.scrollHeight - nextHeight), el.scrollTop + delta);
+    }
+  }
+
+  function scheduleScrollerResize() {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(handleScrollerResize);
+  }
+
+  function clearFocusPin() {
+    cancelAnimationFrame(focusPinFrame);
+    focusPinTimers.forEach(clearTimeout);
+    focusPinTimers = [];
+    focusPinUntil = 0;
+  }
+
+  // 部分 Android 机型（MIUI / HyperOS）键盘是平滑弹出的，需要分几次贴底
+  function handleComposerFocus() {
+    untrack(() => {
+      clearFocusPin();
+      const el = scroller;
+      if (!el || (!stick && el.scrollHeight - el.scrollTop - el.clientHeight >= 80)) return;
+      stick = true;
+      focusPinUntil = Date.now() + 650;
+      const pin = () => {
+        if (stick) pinToBottom();
+      };
+      focusPinFrame = requestAnimationFrame(pin);
+      focusPinTimers = [140, 320].map((delay) => setTimeout(pin, delay));
+    });
+  }
+
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    lastScrollerHeight = el.clientHeight;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleScrollerResize);
+    observer?.observe(el);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scheduleScrollerResize);
+    return () => {
+      observer?.disconnect();
+      vv?.removeEventListener('resize', scheduleScrollerResize);
+      cancelAnimationFrame(resizeFrame);
+      clearFocusPin();
+    };
+  });
+
+  $effect(() => {
+    void ui.imeInset;
+    untrack(scheduleScrollerResize);
   });
 
   function toggleView(target: 'history' | 'memory' | 'rp') {
@@ -383,7 +482,8 @@
       aria-busy={assistant.sending}
       onscroll={() => {
         if (!scroller) return;
-        stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64;
+        const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64;
+        if (atBottom || Date.now() >= suppressUnstickUntil) stick = atBottom;
       }}
     >
       {#if !assistant.messages.length}
@@ -420,11 +520,19 @@
       {processingImages}
       {needsModelSetup}
       {canSend}
+      {voiceMode}
+      {voiceAutoSend}
+      {sttProviderId}
+      {sttModel}
+      {activeProviderProtocol}
+      {enabledProtocols}
       onSubmit={() => void submit()}
       onPaste={handlePaste}
       onFilePick={handleFilePick}
       onRemoveImage={(idx) => (pendingImages = pendingImages.filter((_, i) => i !== idx))}
       onStop={() => assistant.stop()}
+      onFocusInput={handleComposerFocus}
+      onVoiceError={(msg) => ui.toast(msg, 'danger')}
     />
   {/if}
 </div>

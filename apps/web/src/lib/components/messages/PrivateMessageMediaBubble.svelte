@@ -197,7 +197,7 @@
         <div class="line-clamp-1 text-[11px] text-ink-3">{message.media.summary}</div>
       {/if}
       {#if message.media?.forum_name}
-        <div class="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-[10px] text-ink-2">
+        <div class="inline-flex items-center gap-1 rounded-sm bg-sunken px-1.5 py-0.5 text-[10px] text-ink-2">
           {message.media.forum_name.replace(/吧$/, '')}吧
         </div>
       {/if}
@@ -245,7 +245,7 @@
           </span>
         </span>
         {#if message.media?.duration_sec}
-          <span class="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
+          <span class="absolute right-1.5 bottom-1.5 rounded-sm bg-black/65 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
             {formatMediaDuration(message.media.duration_sec)}
           </span>
         {/if}

@@ -223,7 +223,9 @@ pub fn strip_html_tags(raw: &str) -> String {
                 }
             }
         }
-        let ch = raw[i..].chars().next().unwrap();
+        let Some(ch) = raw.get(i..).and_then(|s| s.chars().next()) else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }

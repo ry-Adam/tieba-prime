@@ -39,7 +39,12 @@ use super::prompt::{
     build_rp_extra_system_blocks, build_system_prompt_with_resolved_knowledge,
     effective_chat_provider, extract_active_fid,
 };
-use super::rp_assemble::{RpAssembleInput, assemble_rp_messages};
+use super::context_overflow::is_context_length_exceeded_error;
+use super::rp_assemble::{apply_reply_length_to_messages, resolve_effective_reply_length};
+use super::rp_turn::{
+    PromptSource, PromptState, RpTurnContext, request_max_tokens, resolve_rp_effective_provider,
+    rp_reserved_input_tokens,
+};
 use super::tool_labels::{
     normalize_confirm_preview, summarize_action, summarize_tool_input, tool_label_zh,
 };
@@ -122,7 +127,7 @@ impl AssistantOrchestrator {
         let (
             mut messages,
             tools,
-            effective_provider,
+            mut effective_provider,
             rp_triggered_lore,
             mut rp_updated_vars,
             tieba_tools_enabled,
@@ -132,6 +137,7 @@ impl AssistantOrchestrator {
             rp_post_tool_cue,
             rp_lore_timers,
             rp_turn,
+            mut prompt_state,
         ) = if let Some(rp) = rp_bundle {
             let tieba_tools_on =
                 tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "tiebaTools");
@@ -139,6 +145,8 @@ impl AssistantOrchestrator {
                 tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "tiebaContext");
             let web_search_on =
                 tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "webSearch");
+            let rp_builder_on =
+                tieba_prime_domain::preset_has_enabled_marker(&rp.preset, "rpBuilder");
             let rp_active = rp.character.as_ref().is_some_and(|c| {
                 c.id != tieba_prime_domain::DEFAULT_ASSISTANT_CHARACTER_ID
             }) || rp.preset.id != tieba_prime_domain::DEFAULT_ASSISTANT_PRESET_ID;
@@ -192,59 +200,47 @@ impl AssistantOrchestrator {
                 None
             };
 
-            // RP 角色卡模式不注入通用助手远程工具规则块，防止把角色声口冲回普通 AI 客服
-            let extra_blocks =
-                build_rp_extra_system_blocks(memory_context, tieba_tools_on && !rp_active);
+            // 按预设开关（tiebaTools / rpBuilder / webSearch）与钳制后的有效权限暴露工具表
+            let tool_list = Self::enabled_tools_scoped(
+                &initial_perms,
+                tieba_tools_on,
+                rp_builder_on,
+                web_search_on,
+            );
+            let reply_length = resolve_effective_reply_length(Some(&rp.preset), config);
+            let focus = focus_anchor.filter(|_| tieba_ctx_on);
             let mut chat_pairs: Vec<(String, String)> = history
                 .iter()
                 .map(|m| (m.role.clone(), m.content.clone()))
                 .collect();
             chat_pairs.push(("user".to_string(), req.message.clone()));
 
-            let scan_depth = rp
-                .lore_pack_metas
-                .iter()
-                .map(|m| m.scan_depth)
-                .max()
-                .unwrap_or(4);
-            let token_budget = rp
-                .lore_pack_metas
-                .iter()
-                .map(|m| m.token_budget)
-                .max()
-                .unwrap_or(ASSISTANT_KNOWLEDGE_TOKEN_BUDGET as u32);
-            let recursive_scanning = rp.lore_pack_metas.iter().any(|m| m.recursive_scanning);
-
-            let current_turn = rp.session_rp.turn_count.saturating_add(1);
-            let assemble = |lore_rerank: Option<&[LoreRerankPick]>| {
-                assemble_rp_messages(&RpAssembleInput {
-                    preset: &rp.preset,
-                    character: rp.character.as_ref(),
-                    persona: rp.persona.as_ref(),
-                    lore_entries: &rp.lore_entries,
-                    lore_pack_metas: &rp.lore_pack_metas,
-                    cleaners: &rp.cleaners,
-                    chat_history: &chat_pairs,
-                    authors_note: &rp.session_rp.authors_note,
-                    authors_note_depth: rp.session_rp.authors_note_depth,
-                    authors_note_role: rp.session_rp.authors_note_role,
-                    vars: &rp.session_rp.vars,
-                    scan_depth,
-                    token_budget,
-                    recursive_scanning,
+            let mut turn = RpTurnContext {
+                rp,
+                rp_active,
+                chat_pairs,
+                // RP 角色卡模式不注入通用助手远程工具规则块，防止把角色声口冲回普通 AI 客服
+                extra_blocks: build_rp_extra_system_blocks(
+                    memory_context,
+                    tieba_tools_on && !rp_active,
+                ),
+                tieba_context_text: tieba_ctx_text,
+                tieba_tools_guidance,
+                web_search_guidance,
+                reserved_input_tokens: rp_reserved_input_tokens(
+                    &tool_list,
+                    reply_length,
                     rp_active,
-                    extra_system_blocks: &extra_blocks,
-                    tieba_context_text: tieba_ctx_text.as_deref(),
-                    tieba_tools_guidance: tieba_tools_guidance.as_deref(),
-                    web_search_guidance: web_search_guidance.as_deref(),
-                    now: None,
-                    current_turn,
-                    lore_timers: &rp.session_rp.lore_timers,
-                    lore_rerank,
-                })
+                    focus.as_deref(),
+                ),
+                focus_anchor: focus,
+                user_images: user_image_parts,
+                reply_length,
+                lore_picks: None,
             };
-            let mut assembled = assemble(None);
             let eff_provider = resolve_rp_effective_provider(provider, rp.preset.sampling.clone());
+            let max_tokens = request_max_tokens(&eff_provider);
+            let mut assembled = turn.assemble(max_tokens, None);
             // Layer 5: HybridLlm 轻量精排（寒暄/短句零额外 LLM 调用；超时/异常/非法 JSON 保留本地 BM25）
             if rp
                 .lore_pack_metas
@@ -261,7 +257,9 @@ impl AssistantOrchestrator {
                 excluded.extend(
                     rp.lore_entries
                         .iter()
-                        .filter(|e| lore_blocked(e, &rp.session_rp.lore_timers, current_turn))
+                        .filter(|e| {
+                            lore_blocked(e, &rp.session_rp.lore_timers, turn.current_turn())
+                        })
                         .map(|e| e.id.clone()),
                 );
                 if let Some(picks) = hybrid_rerank_picks(
@@ -274,78 +272,27 @@ impl AssistantOrchestrator {
                 )
                 .await
                 {
-                    assembled = assemble(Some(&picks));
+                    turn.lore_picks = Some(picks);
+                    assembled = turn.assemble(max_tokens, None);
                 }
             }
-            let mut msgs = assembled.messages;
-            let latest_user_text = chat_pairs
-                .iter()
-                .rev()
-                .find(|(r, _)| r == "user")
-                .map(|(_, c)| c.as_str());
-            let target_user_idx = latest_user_text
-                .and_then(|txt| {
-                    msgs.iter()
-                        .rposition(|m| m.role == "user" && m.content == txt)
-                })
-                .or_else(|| msgs.iter().rposition(|m| m.role == "user"));
-            // 抓取位于真实用户发言之后的预设近场校准（如 kurisu-director-cue），供工具调用返回后二次锚定角色纯对话声口
-            let post_tool_cue = if rp_active {
-                let trailing_preset_cue = target_user_idx.and_then(|uidx| {
-                    msgs.iter()
-                        .skip(uidx + 1)
-                        .rev()
-                        .find(|m| m.role == "user" && !m.content.trim().is_empty())
-                        .map(|m| m.content.trim().to_string())
-                });
-                let length_suffix =
-                    super::rp_assemble::build_reply_length_cue(config.reply_length, true)
-                        .map(|cue| format!("\n{cue}"))
-                        .unwrap_or_default();
-                let base = format!(
-                    "[工具结果已返回，仅供当前角色自然消化]\n请立刻直接以当前角色亲口说话的纯语言口吻回应用户刚才的问题：只挑最刺眼或最关键的 1–2 个点随口评，严禁逐楼点名汇总（不要“二楼说…四楼说…五楼说…”）、严禁输出 Markdown 表格、键值对资料卡、分点总结、读后感报告腔或客服结尾反问（如“需要我再查一下吗”），也不要主动复述工具返回里的内部权限备注或空状态字段。{length_suffix}"
-                );
-                Some(match trailing_preset_cue {
-                    Some(cue) => format!("{base}\n{cue}"),
-                    None => base,
-                })
-            } else {
-                None
-            };
-            if let Some(idx) = target_user_idx {
-                let mut turn_cues = Vec::new();
-                if tieba_ctx_on
-                    && let Some(anchor) = focus_anchor.as_deref()
-                {
-                    turn_cues.push(anchor.to_string());
-                }
-                if let Some(length_cue) =
-                    super::rp_assemble::build_reply_length_cue(config.reply_length, rp_active)
-                {
-                    turn_cues.push(length_cue.to_string());
-                }
-                if !turn_cues.is_empty() {
-                    msgs.insert(idx, LlmMessage::system(turn_cues.join("\n\n")));
-                    if !user_image_parts.is_empty() {
-                        msgs[idx + 1].images = user_image_parts;
-                    }
-                } else if !user_image_parts.is_empty() {
-                    msgs[idx].images = user_image_parts;
-                }
-            }
-            let trig = assembled.triggered_lore;
-            // 按预设开关（tiebaTools / rpBuilder / webSearch）与钳制后的有效权限暴露工具表
-            let tool_list = Self::enabled_tools_scoped(
-                &initial_perms,
-                assembled.tieba_tools_enabled,
-                assembled.rp_builder_enabled,
-                assembled.web_search_enabled,
+            let rp_usage = (
+                assembled.kept_history_count,
+                assembled.estimated_input_tokens,
             );
+            let (msgs, post_tool_cue) = turn.finalize(assembled.messages);
+            let current_turn = turn.current_turn();
+            let prompt_state = PromptState {
+                base_len: msgs.len(),
+                source: PromptSource::Rp(Box::new(turn)),
+                rp_usage,
+                retries: 0,
+            };
             (
                 msgs,
                 tool_list,
                 eff_provider,
-                trig,
+                assembled.triggered_lore,
                 assembled.updated_vars,
                 assembled.tieba_tools_enabled,
                 assembled.tieba_context_enabled,
@@ -354,9 +301,10 @@ impl AssistantOrchestrator {
                 post_tool_cue,
                 assembled.updated_lore_timers,
                 current_turn,
+                prompt_state,
             )
         } else {
-            let mut system_prompt = build_system_prompt_with_resolved_knowledge(
+            let system_prompt = build_system_prompt_with_resolved_knowledge(
                 config,
                 if resolved_knowledge.rendered_block.is_empty() {
                     None
@@ -367,12 +315,6 @@ impl AssistantOrchestrator {
                 playbook_guidance.as_deref(),
                 dynamic_capability_summary.as_deref(),
             );
-            if let Some(length_cue) =
-                super::rp_assemble::build_reply_length_cue(config.reply_length, false)
-            {
-                system_prompt.push_str("\n\n");
-                system_prompt.push_str(length_cue);
-            }
             let tool_list = Self::enabled_tools(&initial_perms);
             let eff_provider = effective_chat_provider(provider);
 
@@ -404,6 +346,15 @@ impl AssistantOrchestrator {
             } else {
                 msgs.push(LlmMessage::user(user_content).with_images(user_image_parts));
             }
+            apply_reply_length_to_messages(&mut msgs, config.reply_length, false);
+            let prompt_state = PromptState {
+                base_len: msgs.len(),
+                source: PromptSource::Plain {
+                    history_len: history.len(),
+                },
+                rp_usage: (0, 0),
+                retries: 0,
+            };
             (
                 msgs,
                 tool_list,
@@ -417,6 +368,7 @@ impl AssistantOrchestrator {
                 None,
                 HashMap::new(),
                 0,
+                prompt_state,
             )
         };
 
@@ -428,6 +380,9 @@ impl AssistantOrchestrator {
         let mut final_content = String::new();
         let mut needs_final_synthesis = false;
         let mut did_empty_first_round_nudge = false;
+        // 已向用户推送过思考 / 正文后，不再做任何静默重发
+        let mut output_emitted = false;
+        let mut vision_stripped = false;
 
         let chat_started = Instant::now();
         let mut cumulative_tokens: u64 = 0;
@@ -446,82 +401,84 @@ impl AssistantOrchestrator {
                     !tool_steps.is_empty() && chat_started.elapsed() < MAX_CHAT_WALL_CLOCK;
                 break 'chat_loop;
             }
-            let remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
-            // RP 角色在工具结果返回后的续写轮次，将近场口吻锚定附加到最后一条 tool 消息末尾（不写入历史、不落库，且绝不在 tool 后插入 user 破坏严格工具协议）
-            let post_tool_ephemeral = if let Some(cue) = rp_post_tool_cue.as_deref()
-                && messages.last().is_some_and(|m| m.role == "tool")
-            {
-                let mut cloned = messages.clone();
-                if let Some(last_tool) = cloned.last_mut() {
-                    last_tool.content.push_str("\n\n[角色回复提醒]\n");
-                    last_tool.content.push_str(cue);
-                }
-                Some(cloned)
-            } else {
-                None
-            };
-            let request_messages: &[LlmMessage] =
-                post_tool_ephemeral.as_deref().unwrap_or(&messages);
-            let resp = match tokio::time::timeout(
-                remaining,
-                call_llm_round(llm, &effective_provider, request_messages, &tools, stream_tx),
-            )
-            .await
-            {
-                Err(_) => {
-                    budget_stop_notice = Some(
-                        "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
-                            .to_string(),
-                    );
-                    needs_final_synthesis = false;
-                    break 'chat_loop;
-                }
-                Ok(Ok(r)) => r,
-                Ok(Err(err))
-                    if has_message_images(&messages)
-                        && looks_like_vision_unsupported_error(&err) =>
+            let resp = loop {
+                let remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
+                // RP 角色在工具结果返回后的续写轮次，将近场口吻锚定附加到最后一条 tool 消息末尾（不写入历史、不落库，且绝不在 tool 后插入 user 破坏严格工具协议）
+                let post_tool_ephemeral = if let Some(cue) = rp_post_tool_cue.as_deref()
+                    && messages.last().is_some_and(|m| m.role == "tool")
+                {
+                    let mut cloned = messages.clone();
+                    if let Some(last_tool) = cloned.last_mut() {
+                        last_tool.content.push_str("\n\n[角色回复提醒]\n");
+                        last_tool.content.push_str(cue);
+                    }
+                    Some(cloned)
+                } else {
+                    None
+                };
+                let request_messages: &[LlmMessage] =
+                    post_tool_ephemeral.as_deref().unwrap_or(&messages);
+                let err = match tokio::time::timeout(
+                    remaining,
+                    call_llm_round(
+                        llm,
+                        &effective_provider,
+                        request_messages,
+                        &tools,
+                        stream_tx,
+                        &mut output_emitted,
+                    ),
+                )
+                .await
+                {
+                    Err(_) => {
+                        budget_stop_notice = Some(
+                            "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
+                                .to_string(),
+                        );
+                        needs_final_synthesis = false;
+                        break 'chat_loop;
+                    }
+                    Ok(Ok(r)) => break r,
+                    Ok(Err(err)) => err,
+                };
+                let err_text = err.to_string();
+                let overflow = is_context_length_exceeded_error(&err_text);
+                let err = if overflow && !output_emitted && tool_steps.is_empty() {
+                    match prompt_state.degrade(
+                        &err_text,
+                        &mut messages,
+                        &mut effective_provider,
+                        &tools,
+                    ) {
+                        Ok(()) => {
+                            // 重建会带回原图，已确认不支持看图时再次剥离
+                            if vision_stripped {
+                                strip_images_with_notice(&mut messages);
+                            }
+                            continue;
+                        }
+                        Err(overflow_err) => overflow_err,
+                    }
+                } else if !overflow
+                    && has_message_images(&messages)
+                    && looks_like_vision_unsupported_error(&err)
                 {
                     tracing::warn!(error = %err, "当前模型不支持直接传入图片，已自动降级为纯文本重试");
                     strip_images_with_notice(&mut messages);
-                    let retry_remaining =
-                        MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
-                    match tokio::time::timeout(
-                        retry_remaining,
-                        call_llm_round(llm, &effective_provider, &messages, &tools, stream_tx),
-                    )
-                    .await
-                    {
-                        Err(_) => {
-                            budget_stop_notice = Some(
-                                "本次对话处理时间已达上限（240 秒），已安全中止后续工具轮次。以下为已收集的结果，请缩小范围后重试。"
-                                    .to_string(),
-                            );
-                            needs_final_synthesis = false;
-                            break 'chat_loop;
-                        }
-                        Ok(Ok(r)) => r,
-                        Ok(Err(retry_err)) => {
-                            if let Some(tx) = stream_tx {
-                                let _ = tx
-                                    .send(AssistantStreamEvent::Error {
-                                        message: retry_err.to_string(),
-                                    })
-                                    .await;
-                            }
-                            return Err(retry_err);
-                        }
-                    }
+                    vision_stripped = true;
+                    continue;
+                } else {
+                    err
+                };
+                if let Some(tx) = stream_tx {
+                    let _ = tx
+                        .send(AssistantStreamEvent::Error {
+                            message: err.to_string(),
+                        })
+                        .await;
                 }
-                Ok(Err(err)) => {
-                    if let Some(tx) = stream_tx {
-                        let _ = tx
-                            .send(AssistantStreamEvent::Error {
-                                message: err.to_string(),
-                            })
-                            .await;
-                    }
-                    return Err(err);
-                }
+                return Err(err);
             };
             // 统计多轮有效消耗：多轮工具复用大世界书/历史前缀命中的 Prompt Cache 按 1/4 折算，
             // 避免大角色卡调 4-5 步工具就被误判为超出累计 Token 上限而中途截断。
@@ -1218,7 +1175,14 @@ impl AssistantOrchestrator {
                 }
                 let synth_resp = match tokio::time::timeout(
                     synth_remaining,
-                    call_llm_round(llm, &effective_provider, &synth_messages, &[], stream_tx),
+                    call_llm_round(
+                        llm,
+                        &effective_provider,
+                        &synth_messages,
+                        &[],
+                        stream_tx,
+                        &mut output_emitted,
+                    ),
                 )
                 .await
                 {
@@ -1250,6 +1214,7 @@ impl AssistantOrchestrator {
                                 &synth_messages,
                                 &[],
                                 stream_tx,
+                                &mut output_emitted,
                             ),
                         )
                         .await
@@ -1413,7 +1378,7 @@ async fn hybrid_rerank_picks(
     let rerank_provider = provider.clone().with_sampling_overrides(Some(
         tieba_prime_domain::RpSamplingParams {
             temperature: Some(0.1),
-            max_tokens: Some(180),
+            max_tokens: (!super::rp_turn::provider_uses_thinking(provider)).then_some(180),
             ..Default::default()
         },
     ));
@@ -1763,28 +1728,6 @@ pub(crate) fn build_live_focus_anchor(ctx: &serde_json::Value) -> Option<String>
     None
 }
 
-const MIN_PRESET_NON_THINKING_MAX_TOKENS: u32 = 256;
-
-/// 计算 RP 会话实际使用的模型采样参数：
-/// - 思考模型保留 `MIN_THINKING_CHAT_MAX_TOKENS` 保底，避免思考链把正文截断；
-/// - 非思考模型尊重角色预设显式配置的 `max_tokens`（仅做 256 最低安全保护），不再强行顶回 4096。
-fn resolve_rp_effective_provider(
-    provider: &ResolvedProvider,
-    mut sampling: tieba_prime_domain::RpSamplingParams,
-) -> ResolvedProvider {
-    let base_provider = effective_chat_provider(provider);
-    if let Some(mt) = sampling.max_tokens {
-        if provider.provider.thinking_effort != tieba_prime_domain::ThinkingEffort::Off {
-            if mt < base_provider.provider.max_tokens {
-                sampling.max_tokens = Some(base_provider.provider.max_tokens);
-            }
-        } else {
-            sampling.max_tokens = Some(mt.max(MIN_PRESET_NON_THINKING_MAX_TOKENS));
-        }
-    }
-    base_provider.with_sampling_overrides(Some(sampling))
-}
-
 #[cfg(test)]
 mod chat_sanitization_tests {
     use super::*;
@@ -1972,26 +1915,20 @@ mod chat_sanitization_tests {
 
         // 思考模型：保留思考链保底，防止正文被截断
         let thinking =
-            resolve_rp_effective_provider(&make_provider(ThinkingEffort::Medium), preset_short);
+            resolve_rp_effective_provider(&make_provider(ThinkingEffort::Medium), preset_short.clone());
         assert!(eff_max(&thinking) >= super::super::MIN_THINKING_CHAT_MAX_TOKENS);
-    }
 
-    #[test]
-    fn reply_length_cue_enforces_concise_default_and_respects_detailed() {
-        use super::super::rp_assemble::build_reply_length_cue;
-        use tieba_prime_domain::AssistantReplyLength;
+        // 默认 Auto 档下：普通非推理模型必须严格尊重预设显式 max_tokens，不得静默抬升至 8192
+        let mut auto_non_thinking = make_provider(ThinkingEffort::Auto);
+        auto_non_thinking.provider.model_name = "gpt-4o-mini".into();
+        let eff_auto_non_thinking =
+            resolve_rp_effective_provider(&auto_non_thinking, preset_short.clone());
+        assert_eq!(eff_max(&eff_auto_non_thinking), 500);
 
-        let short_rp = build_reply_length_cue(AssistantReplyLength::Short, true).unwrap();
-        assert!(short_rp.contains("1–3 句"));
-        assert!(short_rp.contains("严禁逐楼点名"));
-
-        let short_plain = build_reply_length_cue(AssistantReplyLength::Short, false).unwrap();
-        assert!(short_plain.contains("2–4 句"));
-
-        let balanced_rp = build_reply_length_cue(AssistantReplyLength::Balanced, true).unwrap();
-        assert!(balanced_rp.contains("自然适中"));
-        assert!(build_reply_length_cue(AssistantReplyLength::Balanced, false).is_none());
-        assert!(build_reply_length_cue(AssistantReplyLength::Detailed, true).is_none());
-        assert!(build_reply_length_cue(AssistantReplyLength::Detailed, false).is_none());
+        // 默认 Auto 档下：已知推理模型（supports_reasoning=true）仍保留 8192 思考链保底
+        let mut auto_reasoning = make_provider(ThinkingEffort::Auto);
+        auto_reasoning.provider.model_name = "deepseek-reasoner".into();
+        let eff_auto_reasoning = resolve_rp_effective_provider(&auto_reasoning, preset_short);
+        assert!(eff_max(&eff_auto_reasoning) >= super::super::MIN_THINKING_CHAT_MAX_TOKENS);
     }
 }

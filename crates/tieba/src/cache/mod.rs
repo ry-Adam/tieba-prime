@@ -31,6 +31,17 @@ pub use store::{
 };
 use store::*;
 
+/// 北京时间（UTC+8）自然日键（`YYYY-MM-DD`），用于隔离贴吧每日零点重置的签到状态缓存。
+pub(super) fn beijing_cst_date_key_for(ts: chrono::DateTime<chrono::Utc>) -> String {
+    (ts + chrono::Duration::hours(8))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+pub(super) fn beijing_cst_date_key() -> String {
+    beijing_cst_date_key_for(chrono::Utc::now())
+}
+
 /// 写操作透传至底层网关并在成功后主动失效受影响的贴吧与用户缓存条目。
 pub struct CachedTiebaGateway<G: TiebaGateway + ?Sized = dyn TiebaGateway> {
     inner: Arc<G>,

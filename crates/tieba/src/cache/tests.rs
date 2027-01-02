@@ -1157,3 +1157,43 @@ async fn posts_cache_separates_asc_desc_and_hot_sorts() {
         asc_again.posts.iter().map(|p| p.pid).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn beijing_cst_date_key_rolls_over_at_utc_16_00() {
+    let before_midnight_cst = chrono::DateTime::parse_from_rfc3339("2027-01-01T15:59:59Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let after_midnight_cst = chrono::DateTime::parse_from_rfc3339("2027-01-01T16:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    assert_eq!(beijing_cst_date_key_for(before_midnight_cst), "2027-01-01");
+    assert_eq!(beijing_cst_date_key_for(after_midnight_cst), "2027-01-02");
+}
+
+#[tokio::test]
+async fn sign_forum_list_cache_is_scoped_by_cst_day_and_invalidatable() {
+    use crate::fixture::FixtureTiebaClient;
+
+    let cached = CachedTiebaGateway::wrap(Arc::new(FixtureTiebaClient::new()));
+    let snap = cached.get_forum_list_for_sign("bduss_sign").await.unwrap();
+    assert!(!snap.forums.is_empty());
+
+    let auth = auth_fingerprint("bduss_sign", None);
+    let today_key = format!("sign_forum_list:{auth}:{}", beijing_cst_date_key());
+    {
+        let guard = lock_unpoisoned(&cached.state);
+        assert!(
+            guard.entries.contains_key(&today_key),
+            "sign_forum_list cache key must include Beijing CST date: {today_key}"
+        );
+    }
+
+    // local_follow_state 应能正常读取带日期后缀的 sign_forum_list 缓存条目
+    let (listed, _) = cached.local_follow_state("bduss_sign");
+    assert!(listed.is_some());
+
+    // 主动失效后，缓存键应被彻底清空
+    cached.invalidate_sign_list();
+    let guard = lock_unpoisoned(&cached.state);
+    assert!(!guard.entries.contains_key(&today_key));
+}

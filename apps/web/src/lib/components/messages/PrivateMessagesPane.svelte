@@ -44,7 +44,6 @@
   } = $props();
 
   const initialPmContacts = (() => {
-    // svelte-ignore state_referenced_locally
     const id = accountId;
     return id && swrCache.scope === id ? swrCache.getPmContacts(id) : null;
   })();
@@ -100,7 +99,9 @@
   let contactSeq = 0;
   let msgSeq = 0;
   let activePeerUid: number | null = null;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative history cache, never read in template/$derived
   const messageCache = new Map<string, CachedPeerHistory>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative draft map, never read in template/$derived
   const draftsByPeer = new Map<string, string>();
 
   function peerDraftKey(uid: number): string {
@@ -418,7 +419,6 @@
   }
 
   let loadedAccountId = (() => {
-    // svelte-ignore state_referenced_locally
     return accountId;
   })();
 
@@ -475,10 +475,10 @@
               <span class="block size-9 shrink-0 animate-pulse rounded-full bg-ink/10 dark:bg-white/[0.08]"></span>
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="block h-3.5 w-24 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08]"></span>
-                  <span class="block h-3 w-10 shrink-0 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08]"></span>
+                  <span class="block h-3.5 w-24 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08]"></span>
+                  <span class="block h-3 w-10 shrink-0 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08]"></span>
                 </div>
-                <span class="block h-3 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08] {i % 2 === 0 ? 'w-3/4' : 'w-2/3'}"></span>
+                <span class="block h-3 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08] {i % 2 === 0 ? 'w-3/4' : 'w-2/3'}"></span>
               </div>
             </div>
           {/each}

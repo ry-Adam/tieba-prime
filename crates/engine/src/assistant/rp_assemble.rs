@@ -412,6 +412,7 @@ pub fn builtin_rp_presets() -> Vec<RpPreset> {
             cleaner_ids: Vec::new(),
             permissions: None,
             thinking_display: None,
+            reply_length: None,
             updated_at: 0,
         },
         RpPreset {
@@ -428,6 +429,7 @@ pub fn builtin_rp_presets() -> Vec<RpPreset> {
             cleaner_ids: Vec::new(),
             permissions: None,
             thinking_display: None,
+            reply_length: None,
             updated_at: 0,
         },
         immersive,
@@ -450,6 +452,7 @@ pub fn builtin_rp_presets() -> Vec<RpPreset> {
                 ..Default::default()
             }),
             thinking_display: None,
+            reply_length: None,
             updated_at: 0,
         },
         kurisu,
@@ -473,7 +476,7 @@ pub struct RpMacroContext<'a> {
 
 impl<'a> RpMacroContext<'a> {
     pub fn new(char_name: &'a str, user_name: &'a str, last_user_message: &'a str) -> Self {
-        let cst = FixedOffset::east_opt(8 * 3600).unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
+        let cst = FixedOffset::east_opt(8 * 3600).expect("static UTC+8 offset");
         Self {
             char_name,
             user_name,
@@ -846,23 +849,99 @@ pub fn apply_mvu_update_blocks(
 /// RP 角色卡模式下的精简贴吧工具说明（避免把通用 AI 助手能力索引和客服话术灌进纯对话 RP 角色）
 pub const RP_TIEBA_TOOLS_GUIDANCE: &str = "你可以主动调用已绑定的贴吧工具获取真实数据，严禁编造或对着标题瞎猜。如果当前上下文给出了用户正在看的贴吧（fid）或帖子（tid），而对方让你看看、评价当前帖子或聊这个吧里的事，请直接先调用 get_thread_posts / get_forum_threads 翻开细看（若楼层里带有关键配图、通知或截图，再调用 inspect_images 看图），绝不要反问对方要链接或截图。拿到真实内容后，挑最关键或最刺眼的 1–2 个点，完全保持当前角色亲口说话的自然口吻随口接茬——严禁逐楼点名汇总（不要“二楼说…四楼说…五楼说…”）、严禁写成读后感报告、Markdown 表格、键值对资料卡或客服结尾反问，也不要输出任何 <[DSML]> 或 XML 工具标签，也不要复述内部空状态字段。";
 
-/// 按助手配置生成回复篇幅与节奏锚点（紧贴最新用户消息注入，避免大模型把聊天写成汇报长文）
+/// 解析生效回复篇幅：预设显式设置了 `reply_length` 时优先使用预设值，否则回落到全局助手设置。
+pub fn resolve_effective_reply_length(
+    preset: Option<&RpPreset>,
+    config: &tieba_prime_domain::AssistantConfig,
+) -> tieba_prime_domain::AssistantReplyLength {
+    preset
+        .and_then(|p| p.reply_length)
+        .unwrap_or(config.reply_length)
+}
+
+/// 按生效回复篇幅与当前对话模式生成系统级篇幅指令（短聊 / 适中 / 详聊均有明确指令，`Detailed` 不再返回空）。
 pub fn build_reply_length_cue(
     reply_length: tieba_prime_domain::AssistantReplyLength,
     rp_active: bool,
-) -> Option<&'static str> {
+) -> &'static str {
+    use tieba_prime_domain::AssistantReplyLength;
     match (reply_length, rp_active) {
-        (tieba_prime_domain::AssistantReplyLength::Short, true) => Some(
-            "[聊天节奏：简短口语]\n像真人刷手机/发微信一样随口接茬：默认控制在 1–3 句（约 40–130 字），一口气说完，绝不分三四段写长文。看帖或看资料时只抓最扎眼或最关键的 1 个点直接评，严禁逐楼点名报流水账（不要“二楼说…四楼说…”）、严禁总分总汇报和收尾升华。除非用户明确说“详细讲讲/展开说说/写长一点”，否则宁短勿长、点到为止。",
-        ),
-        (tieba_prime_domain::AssistantReplyLength::Short, false) => Some(
-            "[回复篇幅：简短直接]\n默认控制在 2–4 句内，直接给结论和最关键的 1–2 个要点，不铺陈背景、不写客套开场和总结收尾；仅在用户明确要求展开或需要明确清单时再适当放长。",
-        ),
-        (tieba_prime_domain::AssistantReplyLength::Balanced, true) => Some(
-            "[聊天节奏：自然适中]\n保持自然口语聊天的节奏（约 120–260 字，1–2 段以内），抓重点直接聊，不逐楼报流水账，也不写成论文或汇报报告。",
-        ),
-        (tieba_prime_domain::AssistantReplyLength::Balanced, false)
-        | (tieba_prime_domain::AssistantReplyLength::Detailed, _) => None,
+        (AssistantReplyLength::Short, true) => {
+            "[回复篇幅：短聊（最高优先级，覆盖前文篇幅默认设置）]\n像真人刷手机随口接茬：本轮严格控制在 1–3 句（约 30–110 字），一口气说完，绝不分段展开。看帖或看资料时只抓最扎眼或最关键的 1 个点直接评，严禁逐楼点名报流水账（不要“二楼说…四楼说…”）、严禁总分总汇报和收尾升华。"
+        }
+        (AssistantReplyLength::Short, false) => {
+            "[回复篇幅：短聊（最高优先级）]\n请简明直答，控制在 2–4 句（约 40–130 字）内，直接给结论和最关键的 1–2 个要点，不铺陈背景、不写客套开场和总结收尾。"
+        }
+        (AssistantReplyLength::Balanced, true) => {
+            "[回复篇幅：适中（最高优先级，覆盖前文篇幅默认设置）]\n本轮采用中等自然口语篇幅，控制在 150–300 字（1–2 个自然段），把反应、态度和 1–2 个具体细节自然聊透；既不要敷衍成一两句，也不要拉成千字长文或逐楼点名汇报。"
+        }
+        (AssistantReplyLength::Balanced, false) => {
+            "[回复篇幅：适中（最高优先级）]\n请采用中等篇幅（约 150–320 字），清晰给出结论、关键依据和可操作建议，简明但要点完整。"
+        }
+        (AssistantReplyLength::Detailed, true) => {
+            "[回复篇幅：详聊（最高优先级，覆盖前文任何“简短/2–4句”限制）]\n本轮请充分展开详聊，篇幅达到 380–750 字（2–4 个自然段）。不要被前几轮简短对话或前文预设的简短习惯束缚，请完全保持当前角色亲口说话的自然口吻，把前因后果、切身经历、具体细节、情绪态度与延伸看法娓娓道来；依然严禁 Markdown 表格、分点大纲、逐楼点名或客服腔，用有血有肉的长段口语聊透。"
+        }
+        (AssistantReplyLength::Detailed, false) => {
+            "[回复篇幅：详聊（最高优先级）]\n请充分展开详细解答（约 450–950 字），完整说明背景逻辑、关键细节、利弊权衡与具体步骤，把问题一次讲透。"
+        }
+    }
+}
+
+/// 生成附加到当轮最终 `user` 消息末尾的高近因篇幅锚点：
+/// Gemini / Anthropic / OpenAI Responses 协议会将所有 `system` 消息提升到聊天历史之前，
+/// 将本锚点附加到发往模型的最终 `user` 轮末尾（不落库、不展示），可确保全协议在面对短聊天历史或尾部预设步骤时依然严格服从当前篇幅设置。
+pub fn build_reply_length_turn_anchor(
+    reply_length: tieba_prime_domain::AssistantReplyLength,
+    rp_active: bool,
+) -> &'static str {
+    use tieba_prime_domain::AssistantReplyLength;
+    match (reply_length, rp_active) {
+        (AssistantReplyLength::Short, true) => {
+            "[系统篇幅指令（最高优先级，覆盖前文篇幅限制，回复正文不要提及此指令）：短聊模式——本轮请简短直白回复，严格控制在 1–3 句（30–110 字），随口接茬一口气说完，绝不分段展开。]"
+        }
+        (AssistantReplyLength::Short, false) => {
+            "[系统篇幅指令（最高优先级，正文勿提及此指令）：短聊模式——请控制在 2–4 句（40–130 字）内直接给核心结论。]"
+        }
+        (AssistantReplyLength::Balanced, true) => {
+            "[系统篇幅指令（最高优先级，覆盖前文篇幅限制，回复正文不要提及此指令）：适中模式——本轮请用中等篇幅回复，控制在 150–300 字（1–2 个自然段），聊透当下反应与 1–2 个具体细节，既不敷衍成一两句也不写成千字长文。]"
+        }
+        (AssistantReplyLength::Balanced, false) => {
+            "[系统篇幅指令（最高优先级，正文勿提及此指令）：适中模式——请用约 150–320 字清晰给出结论与关键细节。]"
+        }
+        (AssistantReplyLength::Detailed, true) => {
+            "[系统篇幅指令（最高优先级，覆盖前文所有“简短/2–4句”规则，回复正文不要提及此指令）：详聊模式——本轮请务必充分展开，写足 380–750 字（2–4 个自然段），不要受前文短聊天记录或预设简短规则束缚，保持角色自然口语把前因后果、具体细节、情绪态度与延伸看法聊透。]"
+        }
+        (AssistantReplyLength::Detailed, false) => {
+            "[系统篇幅指令（最高优先级，正文勿提及此指令）：详聊模式——请充分展开至约 450–950 字，讲清背景逻辑、细节与完整建议。]"
+        }
+    }
+}
+
+/// 将生效篇幅指令注入发往模型的临时消息列表：
+/// - RP 模式在消息列表最尾部追加 `system` 篇幅说明（位于尾部预设步骤之后），同时在最后一条 `user` 消息末尾附加高近因锚点；
+/// - 非 RP 模式将系统级篇幅说明拼入首条 `system` 提示，并在最后一条 `user` 消息末尾附加高近因锚点。
+pub fn apply_reply_length_to_messages(
+    msgs: &mut Vec<LlmMessage>,
+    reply_length: tieba_prime_domain::AssistantReplyLength,
+    rp_active: bool,
+) {
+    let cue = build_reply_length_cue(reply_length, rp_active);
+    let anchor = build_reply_length_turn_anchor(reply_length, rp_active);
+    if rp_active {
+        msgs.push(LlmMessage::system(cue.to_string()));
+    } else if let Some(first_sys) = msgs.iter_mut().find(|m| m.role == "system") {
+        if !first_sys.content.is_empty() {
+            first_sys.content.push_str("\n\n");
+        }
+        first_sys.content.push_str(cue);
+    } else {
+        msgs.insert(0, LlmMessage::system(cue.to_string()));
+    }
+    if let Some(last_user) = msgs.iter_mut().rev().find(|m| m.role == "user") {
+        if !last_user.content.is_empty() {
+            last_user.content.push_str("\n\n");
+        }
+        last_user.content.push_str(anchor);
     }
 }
 
@@ -899,6 +978,12 @@ pub struct RpAssembleInput<'a> {
     pub lore_timers: &'a HashMap<String, LoreTimerState>,
     /// `HybridLlm` 精排结果；`None` 时使用本地 BM25
     pub lore_rerank: Option<&'a [LoreRerankPick]>,
+    /// 本次请求实际使用的输出上限，用于在 `max_context` 内预留输出空间
+    pub effective_max_tokens: u32,
+    /// 覆盖预设 `sampling.max_context`（上游超限后的静默降级重发使用更紧预算）
+    pub max_context_override: Option<u32>,
+    /// 装配之后才追加的内容（工具定义、篇幅指令、焦点锚点等）的估算 token
+    pub reserved_input_tokens: u32,
 }
 
 /// RP Prompt 装配输出
@@ -913,6 +998,12 @@ pub struct RpAssembleOutput {
     pub tieba_context_enabled: bool,
     pub rp_builder_enabled: bool,
     pub web_search_enabled: bool,
+    /// 因超出 `max_context` 预算而裁掉的旧历史条数
+    pub dropped_history_count: usize,
+    /// 保留下来、仍可继续裁减的旧历史条数（不含始终保留的最新一条用户消息）
+    pub kept_history_count: usize,
+    /// 固定区块 + 保留历史 + `reserved_input_tokens` 的估算输入 token
+    pub estimated_input_tokens: u32,
 }
 
 struct InjectionItem {
@@ -1099,11 +1190,11 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
         );
     }
 
-    let mut history_emitted = false;
-    let emit_history = |messages: &mut Vec<LlmMessage>,
-                        preview_msgs: &mut Vec<RpPromptPreviewMessage>,
-                        injections: &mut Vec<InjectionItem>,
-                        authors_note_injected: &mut bool| {
+    // `chatHistory` 先只记录插入位置与当时已收集的深度注入；历史本体要等全部固定区块装配完、
+    // 算出预算后再按从新到旧的顺序裁剪装入。
+    let mut history_slot: Option<(usize, Vec<InjectionItem>)> = None;
+    let take_history_injections = |injections: &mut Vec<InjectionItem>,
+                                   authors_note_injected: &mut bool| {
         if !authors_note_expanded.is_empty() && !*authors_note_injected {
             injections.push(InjectionItem {
                 depth: input.authors_note_depth,
@@ -1114,52 +1205,7 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
             });
             *authors_note_injected = true;
         }
-        // 深度 0 的 assistant 注入若排在用户消息之后即成为预填充，禁用预填充的接口会报错
-        if cleaned_history.last().is_none_or(|(role, _)| role != "assistant") {
-            for inj in injections.iter_mut().filter(|i| i.depth == 0 && i.role == "assistant") {
-                inj.role = "system".to_string();
-            }
-        }
-        injections.sort_by(|a, b| b.depth.cmp(&a.depth).then_with(|| a.order.cmp(&b.order)));
-
-        let n = cleaned_history.len();
-        let mut cursor = 0usize;
-        // 深度 >= n 的注入放在所有历史之前
-        while cursor < injections.len() && injections[cursor].depth as usize >= n {
-            let inj = &injections[cursor];
-            push_preview_msg(messages, preview_msgs, &inj.role, &inj.source, inj.content.clone());
-            cursor += 1;
-        }
-        for (idx, (role, content)) in cleaned_history.iter().enumerate() {
-            push_preview_msg(
-                messages,
-                preview_msgs,
-                role,
-                if role == "user" {
-                    "用户消息"
-                } else {
-                    "历史回复"
-                },
-                content.clone(),
-            );
-            let remaining_after = n.saturating_sub(idx + 1);
-            while cursor < injections.len() && injections[cursor].depth as usize == remaining_after {
-                let inj = &injections[cursor];
-                push_preview_msg(
-                    messages,
-                    preview_msgs,
-                    &inj.role,
-                    &inj.source,
-                    inj.content.clone(),
-                );
-                cursor += 1;
-            }
-        }
-        while cursor < injections.len() {
-            let inj = &injections[cursor];
-            push_preview_msg(messages, preview_msgs, &inj.role, &inj.source, inj.content.clone());
-            cursor += 1;
-        }
+        std::mem::take(injections)
     };
 
     for step in steps {
@@ -1288,14 +1334,12 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
                     }
                 }
                 "chatHistory" => {
-                    if !history_emitted {
-                        emit_history(
-                            &mut messages,
-                            &mut preview_msgs,
+                    if history_slot.is_none() {
+                        let pending = take_history_injections(
                             &mut injections,
                             &mut authors_note_injected,
                         );
-                        history_emitted = true;
+                        history_slot = Some((messages.len(), pending));
                     }
                 }
                 "authorsNote" => {
@@ -1390,14 +1434,95 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
         );
     }
 
-    if !history_emitted {
-        emit_history(
-            &mut messages,
-            &mut preview_msgs,
-            &mut injections,
-            &mut authors_note_injected,
-        );
+    let (history_at, mut history_injections) = match history_slot {
+        Some(slot) => slot,
+        None => {
+            let pending = take_history_injections(&mut injections, &mut authors_note_injected);
+            (messages.len(), pending)
+        }
+    };
+
+    // 深度 0 的 assistant 注入若排在用户消息之后即成为预填充，禁用预填充的接口会报错
+    if cleaned_history
+        .last()
+        .is_none_or(|(role, _)| role != "assistant")
+    {
+        for inj in history_injections
+            .iter_mut()
+            .filter(|i| i.depth == 0 && i.role == "assistant")
+        {
+            inj.role = "system".to_string();
+        }
     }
+    history_injections.sort_by(|a, b| b.depth.cmp(&a.depth).then_with(|| a.order.cmp(&b.order)));
+
+    // SillyTavern 式预算：固定区块与最新用户消息必保，更早的历史从新到旧装入
+    let effective_max_context = input
+        .max_context_override
+        .or(input.preset.sampling.max_context)
+        .filter(|v| *v > 0);
+    let input_budget = effective_max_context
+        .map(|max_ctx| max_ctx.saturating_sub(input.effective_max_tokens.min(max_ctx / 2)));
+    let fixed_tokens = preview_msgs
+        .iter()
+        .map(|m| m.estimated_tokens)
+        .chain(
+            history_injections
+                .iter()
+                .map(|i| estimate_tokens(&i.content)),
+        )
+        .fold(input.reserved_input_tokens, u32::saturating_add);
+    let history_tokens = |content: &str| {
+        if content.trim().is_empty() {
+            0
+        } else {
+            estimate_tokens(content)
+        }
+    };
+    let latest_user_idx = cleaned_history.iter().rposition(|(role, _)| role == "user");
+    let mut estimated_input_tokens = fixed_tokens.saturating_add(
+        latest_user_idx.map_or(0, |i| history_tokens(&cleaned_history[i].1)),
+    );
+    let mut keep = vec![false; cleaned_history.len()];
+    let mut kept_history_count = 0usize;
+    let mut dropped_history_count = 0usize;
+    for (idx, (_, content)) in cleaned_history.iter().enumerate().rev() {
+        if Some(idx) == latest_user_idx {
+            keep[idx] = true;
+            continue;
+        }
+        let tokens = history_tokens(content);
+        if tokens == 0 {
+            continue;
+        }
+        let next = estimated_input_tokens.saturating_add(tokens);
+        // 一旦装不下就停止，更早的轮次全部裁掉，保证保留下来的历史连续
+        if dropped_history_count == 0 && input_budget.is_none_or(|budget| next <= budget) {
+            keep[idx] = true;
+            kept_history_count += 1;
+            estimated_input_tokens = next;
+        } else {
+            dropped_history_count += 1;
+        }
+    }
+    let kept_history: Vec<(&str, &str)> = cleaned_history
+        .iter()
+        .zip(&keep)
+        .filter(|(_, keep)| **keep)
+        .map(|((role, content), _)| (role.as_str(), content.as_str()))
+        .collect();
+
+    let mut hist_messages: Vec<LlmMessage> = Vec::new();
+    let mut hist_preview: Vec<RpPromptPreviewMessage> = Vec::new();
+    emit_history(
+        &mut hist_messages,
+        &mut hist_preview,
+        &kept_history,
+        &history_injections,
+    );
+    // `messages` 与 `preview_msgs` 由 `push_preview_msg` 成对写入，下标一致
+    messages.splice(history_at..history_at, hist_messages);
+    preview_msgs.splice(history_at..history_at, hist_preview);
 
     let total_estimated_tokens = preview_msgs
         .iter()
@@ -1411,6 +1536,7 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
     let preview = RpPromptPreview {
         messages: preview_msgs,
         total_estimated_tokens,
+        max_context: effective_max_context,
         triggered_lore: lore_match.triggered.clone(),
         active_character_name: input.character.map(|c| c.name.clone()),
         active_preset_name: Some(input.preset.name.clone()),
@@ -1430,6 +1556,44 @@ pub fn assemble_rp_messages(input: &RpAssembleInput<'_>) -> RpAssembleOutput {
         tieba_context_enabled,
         rp_builder_enabled,
         web_search_enabled,
+        dropped_history_count,
+        kept_history_count,
+        estimated_input_tokens,
+    }
+}
+
+/// 按清洗后的历史写入聊天记录，并按「距末尾深度」穿插深度注入（`injections` 须已按深度降序排好）。
+fn emit_history(
+    messages: &mut Vec<LlmMessage>,
+    preview_msgs: &mut Vec<RpPromptPreviewMessage>,
+    history: &[(&str, &str)],
+    injections: &[InjectionItem],
+) {
+    let n = history.len();
+    let mut pending = injections.iter().peekable();
+    // 深度 >= n 的注入放在所有历史之前
+    while let Some(inj) = pending.next_if(|i| i.depth as usize >= n) {
+        push_preview_msg(messages, preview_msgs, &inj.role, &inj.source, inj.content.clone());
+    }
+    for (idx, (role, content)) in history.iter().enumerate() {
+        push_preview_msg(
+            messages,
+            preview_msgs,
+            role,
+            if *role == "user" {
+                "用户消息"
+            } else {
+                "历史回复"
+            },
+            (*content).to_string(),
+        );
+        let remaining_after = n.saturating_sub(idx + 1);
+        while let Some(inj) = pending.next_if(|i| i.depth as usize == remaining_after) {
+            push_preview_msg(messages, preview_msgs, &inj.role, &inj.source, inj.content.clone());
+        }
+    }
+    for inj in pending {
+        push_preview_msg(messages, preview_msgs, &inj.role, &inj.source, inj.content.clone());
     }
 }
 
@@ -1633,6 +1797,9 @@ mod tests {
             current_turn: 1,
             lore_timers: &HashMap::new(),
             lore_rerank: None,
+            effective_max_tokens: 4096,
+            max_context_override: None,
+            reserved_input_tokens: 0,
         });
         assert!(!out.tieba_tools_enabled);
         assert!(!out.tieba_context_enabled);
@@ -1707,6 +1874,9 @@ mod tests {
             current_turn: 1,
             lore_timers: &HashMap::new(),
             lore_rerank: None,
+            effective_max_tokens: 4096,
+            max_context_override: None,
+            reserved_input_tokens: 0,
         });
         assert!(out.tieba_tools_enabled);
         assert!(out.tieba_context_enabled);
@@ -1812,6 +1982,9 @@ mod tests {
             current_turn: 1,
             lore_timers: &HashMap::new(),
             lore_rerank: None,
+            effective_max_tokens: 4096,
+            max_context_override: None,
+            reserved_input_tokens: 0,
         });
         let ids: Vec<&str> = out
             .triggered_lore
@@ -1869,8 +2042,128 @@ mod tests {
             current_turn: 4,
             lore_timers: &HashMap::new(),
             lore_rerank: None,
+            effective_max_tokens: 4096,
+            max_context_override: None,
+            reserved_input_tokens: 0,
         });
         let ids: Vec<&str> = out.triggered_lore.iter().map(|t| t.entry_id.as_str()).collect();
         assert_eq!(ids, ["recent"]);
+    }
+
+    fn assemble_with_context(
+        preset: &RpPreset,
+        history: &[(String, String)],
+        effective_max_tokens: u32,
+        max_context_override: Option<u32>,
+    ) -> RpAssembleOutput {
+        assemble_rp_messages(&RpAssembleInput {
+            preset,
+            character: None,
+            persona: None,
+            lore_entries: &[],
+            lore_pack_metas: &[],
+            cleaners: &[],
+            chat_history: history,
+            authors_note: "附注",
+            authors_note_depth: 1,
+            authors_note_role: LoreRole::System,
+            vars: &BTreeMap::new(),
+            scan_depth: 4,
+            token_budget: 1200,
+            recursive_scanning: false,
+            rp_active: true,
+            extra_system_blocks: &[],
+            tieba_context_text: None,
+            tieba_tools_guidance: None,
+            web_search_guidance: None,
+            now: None,
+            current_turn: 1,
+            lore_timers: &HashMap::new(),
+            lore_rerank: None,
+            effective_max_tokens,
+            max_context_override,
+            reserved_input_tokens: 0,
+        })
+    }
+
+    #[test]
+    fn max_context_trims_oldest_history_and_always_keeps_latest_user() {
+        let mut preset = builtin_rp_presets()
+            .into_iter()
+            .find(|p| p.id == "builtin-immersive-rp")
+            .unwrap();
+        let mut history: Vec<(String, String)> = (0..10)
+            .map(|i| {
+                let role = if i % 2 == 0 { "user" } else { "assistant" };
+                (role.to_string(), format!("第{i}条{}", "字".repeat(300)))
+            })
+            .collect();
+        history.push(("user".to_string(), "最新问题".to_string()));
+
+        let full = assemble_with_context(&preset, &history, 500, None);
+        assert_eq!(full.preview.max_context, None);
+        assert_eq!((full.kept_history_count, full.dropped_history_count), (10, 0));
+
+        // 预算 = 上下文 - min(输出上限, 上下文 / 2)，正好多放得下约 3 条旧历史
+        let per_message = estimate_tokens(&history[0].1);
+        let fixed = full.estimated_input_tokens - per_message * 10;
+        preset.sampling.max_context = Some(fixed + per_message * 3 + 10 + 500);
+        let trimmed = assemble_with_context(&preset, &history, 500, None);
+        assert_eq!(trimmed.preview.max_context, preset.sampling.max_context);
+        assert_eq!(
+            (trimmed.kept_history_count, trimmed.dropped_history_count),
+            (3, 7)
+        );
+        let sent: Vec<&str> = trimmed.messages.iter().map(|m| m.content.as_str()).collect();
+        assert!(!sent.iter().any(|c| c.starts_with("第6条")));
+        let first_kept = sent.iter().position(|c| c.starts_with("第7条")).unwrap();
+        let note = sent.iter().position(|c| *c == "附注").unwrap();
+        let latest = sent.iter().position(|c| *c == "最新问题").unwrap();
+        // 深度 1 的作者附注仍在末条之前
+        assert!(first_kept < note && note + 1 == latest);
+        assert_eq!(trimmed.preview.messages.len(), trimmed.messages.len());
+        for (preview, message) in trimmed.preview.messages.iter().zip(&trimmed.messages) {
+            assert_eq!(preview.content, message.content);
+        }
+
+        // 输出上限超过上下文一半时只预留一半；override 优先于预设
+        let tight = assemble_with_context(&preset, &history, 100_000, Some(2));
+        assert_eq!(tight.preview.max_context, Some(2));
+        assert_eq!(tight.kept_history_count, 0);
+        assert!(tight.messages.iter().any(|m| m.content == "最新问题"));
+    }
+
+    #[test]
+    fn reply_length_instructions_cover_three_tiers_and_anchor_last_user() {
+        use tieba_prime_domain::AssistantReplyLength::{Balanced, Detailed, Short};
+        let mut preset = builtin_rp_presets().remove(0);
+        let config = tieba_prime_domain::AssistantConfig::default();
+        assert_eq!(resolve_effective_reply_length(Some(&preset), &config), Short);
+        preset.reply_length = Some(Detailed);
+        assert_eq!(
+            resolve_effective_reply_length(Some(&preset), &config),
+            Detailed
+        );
+
+        for (length, label) in [(Short, "短聊"), (Balanced, "适中"), (Detailed, "详聊")] {
+            for rp_active in [true, false] {
+                let mut msgs = vec![
+                    LlmMessage::system("系统"),
+                    LlmMessage::user("旧"),
+                    LlmMessage::assistant("答"),
+                    LlmMessage::user("新"),
+                    LlmMessage::assistant("预填"),
+                ];
+                apply_reply_length_to_messages(&mut msgs, length, rp_active);
+                let anchor = build_reply_length_turn_anchor(length, rp_active);
+                assert!(anchor.starts_with("[系统篇幅指令（最高优先级") && anchor.contains(label));
+                assert_eq!(msgs[3].content, format!("新\n\n{anchor}"));
+                assert_eq!(msgs[1].content, "旧");
+                let cue = build_reply_length_cue(length, rp_active);
+                assert!(cue.contains(label));
+                let holder = if rp_active { msgs.last() } else { msgs.first() };
+                assert!(holder.unwrap().content.ends_with(cue));
+            }
+        }
     }
 }

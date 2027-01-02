@@ -1,6 +1,7 @@
 <script lang="ts">
   import Select from '$lib/components/ui/Select.svelte';
   import { api, errorText } from '$lib/api';
+  import { getBeijingDateKey } from '$lib/utils/beijing-date';
   import { uniqueKey } from '$lib/utils/dedupe';
   import InfoTip from '$lib/components/ui/InfoTip.svelte';
   import Switch from '$lib/components/ui/Switch.svelte';
@@ -168,7 +169,15 @@
                 <li class="flex items-center justify-between gap-2">
                   <span class="truncate">{forumTitle(row.fname)}</span>
                   <span class="shrink-0 tabular-nums text-ink-3">
-                    {row.status === 'success' ? '已签' : row.status === 'already_signed' ? '今日已签' : row.status === 'failed' ? '失败' : '已跳过'}
+                    {row.status === 'success'
+                      ? '已签'
+                      : row.status === 'already_signed'
+                        ? row.sign_date_cst === getBeijingDateKey()
+                          ? '今日已签'
+                          : '当日已签'
+                        : row.status === 'failed'
+                          ? '失败'
+                          : '已跳过'}
                     · {row.sign_date_cst}
                   </span>
                 </li>

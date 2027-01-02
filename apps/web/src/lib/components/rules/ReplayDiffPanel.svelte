@@ -201,7 +201,7 @@
                   <span class="truncate font-medium text-ink">{item.thread_title || '（无标题）'}</span>
                   <Badge tone={badge.tone}>{badge.label}</Badge>
                   {#if item.verification_note?.includes('保护')}
-                    <span class="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent-text">
+                    <span class="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent-text">
                       <ShieldAlert size={11} />受保护 · 跳过处置
                     </span>
                   {/if}
@@ -210,9 +210,9 @@
                   <p class="mt-0.5 line-clamp-1 text-ink-3">{item.content_preview}</p>
                 {/if}
                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-2">
-                  <span class="rounded bg-sunken px-1.5 py-0.5">调整前：{actionText(item.baseline_action, item.baseline_bucket)}</span>
+                  <span class="rounded-sm bg-sunken px-1.5 py-0.5">调整前：{actionText(item.baseline_action, item.baseline_bucket)}</span>
                   <ArrowRight size={11} class="text-ink-3" />
-                  <span class="rounded bg-accent-soft px-1.5 py-0.5 font-medium text-accent-text">
+                  <span class="rounded-sm bg-accent-soft px-1.5 py-0.5 font-medium text-accent-text">
                     调整后：{actionText(item.candidate_action, item.candidate_bucket)}
                   </span>
                 </div>

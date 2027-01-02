@@ -784,3 +784,112 @@ async fn complete_retries_once_when_relay_rejects_reasoning_effort_with_400() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     h.abort();
 }
+
+#[tokio::test]
+async fn routed_client_forwards_caller_sampling_and_max_tokens() {
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use futures_util::Stream;
+    use tieba_prime_domain::{ModelProtocol, ModelProvider, ModelRoleRouting, RpSamplingParams};
+
+    use crate::EngineError;
+    use crate::llm::{
+        LlmClient, LlmMessage, LlmResponse, LlmStreamChunk, LlmToolDef, ResolvedProvider,
+        RoutedLlmClient, TokenBudgetTracker,
+    };
+
+    #[derive(Default)]
+    struct Capture(Mutex<Vec<ResolvedProvider>>);
+
+    #[async_trait]
+    impl LlmClient for Capture {
+        async fn complete(
+            &self,
+            provider: &ResolvedProvider,
+            _: &[LlmMessage],
+            _: &[LlmToolDef],
+        ) -> Result<LlmResponse, EngineError> {
+            self.0.lock().unwrap().push(provider.clone());
+            Ok(LlmResponse::default())
+        }
+
+        async fn stream_complete(
+            &self,
+            provider: &ResolvedProvider,
+            _: &[LlmMessage],
+            _: &[LlmToolDef],
+        ) -> Result<
+            Pin<Box<dyn Stream<Item = Result<LlmStreamChunk, EngineError>> + Send>>,
+            EngineError,
+        > {
+            self.0.lock().unwrap().push(provider.clone());
+            Ok(Box::pin(futures_util::stream::iter(Vec::new())))
+        }
+    }
+
+    let stored = ResolvedProvider::new(
+        ModelProvider {
+            id: "a".into(),
+            name: "a".into(),
+            protocol: ModelProtocol::OpenAiCompat,
+            base_url: "https://example.com/v1".into(),
+            model_name: "m".into(),
+            has_api_key: true,
+            extra_headers: vec![],
+            supports_vision: false,
+            supports_tools: true,
+            thinking_effort: Default::default(),
+            max_tokens: 2048,
+            temperature: 0.7,
+            timeout_secs: 30,
+            enabled: true,
+            updated_at: chrono::Utc::now(),
+        },
+        Some("sk".into()),
+    );
+    let capture = Arc::new(Capture::default());
+    let routed = RoutedLlmClient::new(
+        capture.clone(),
+        std::collections::HashMap::from([("a".to_string(), stored.clone())]),
+        ModelRoleRouting {
+            assistant_provider_id: Some("a".into()),
+            fast_filter_provider_id: None,
+            deep_review_provider_id: None,
+            vision_provider_id: None,
+            fallback_provider_id: None,
+            daily_token_budget: None,
+        },
+        Arc::new(TokenBudgetTracker::default()),
+    );
+    let mut caller = stored.clone().with_sampling_overrides(Some(RpSamplingParams {
+        temperature: Some(1.2),
+        max_tokens: Some(600),
+        ..Default::default()
+    }));
+    caller.provider.max_tokens = 600;
+    caller.provider.model_name = "ignored".into();
+    routed
+        .complete_for_role_as("assistant", &caller, &[], &[])
+        .await
+        .unwrap();
+    let stream = routed
+        .stream_complete_for_role_as("assistant", &caller, &[], &[])
+        .await
+        .unwrap();
+    drop(stream);
+    routed.complete_for_role("assistant", &[], &[]).await.unwrap();
+
+    let seen = capture.0.lock().unwrap();
+    for sent in &seen[..2] {
+        assert_eq!(sent.provider.model_name, "m");
+        assert_eq!(sent.provider.max_tokens, 600);
+        assert_eq!(
+            sent.sampling_overrides.as_ref().unwrap().temperature,
+            Some(1.2)
+        );
+    }
+    assert_eq!(seen[2].provider.max_tokens, 2048);
+    assert!(seen[2].sampling_overrides.is_none());
+}

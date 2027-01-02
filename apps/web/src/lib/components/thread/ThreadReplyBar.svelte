@@ -135,7 +135,7 @@
   {/if}
   <div
     data-testid="thread-quick-reply-bar"
-    class="shrink-0 border-t border-line bg-panel/95 px-4 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] backdrop-blur max-md:px-3"
+    class="shrink-0 border-t border-line bg-panel/95 px-4 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] backdrop-blur-sm max-md:px-3"
   >
     <div class="mx-auto flex {readingPrefs.threadWidthClass} items-center gap-2 transition-[max-width] duration-200 max-md:max-w-none">
       <button

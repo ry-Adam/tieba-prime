@@ -263,12 +263,10 @@ async fn sensitive_apis_need_credentials_and_stay_away_from_the_assistant() {
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
     }
 
-    // 未设置凭证的云端部署：有账号数据或会花钱的接口一律拒绝
+    // 未设置凭证的云端/自托管部署：严格 fail-closed，未配置访问凭据前一律拒绝未认证业务接口
     let mut open_cfg = config("sqlite::memory:", false, None);
     open_cfg.mode = "cloud".to_string();
     let open = TestApp::start(open_cfg, |_| {}).await;
-    open.get("/api/messages/summary").await.data();
-    open.login("real-bduss-a").await;
     assert_eq!(
         open.get("/api/messages/summary").await.status,
         StatusCode::UNAUTHORIZED

@@ -45,25 +45,44 @@
   let signRequestedFor: string | null = null;
   $effect(() => {
     const accId = account?.id ?? null;
+    const todayCst = signDoneDateKey;
     if (!accId) {
       signRequestedFor = null;
       return;
     }
+    const requestKey = `${accId}:${todayCst}`;
     untrack(() => {
-      if (signRequestedFor === accId) return;
-      signRequestedFor = accId;
-      // 超过新鲜度窗口才核对：昨天的「已签」不会留到今天，切换回来也不重复请求
-      if (!data.signForumsLoading && !data.signForumsRefreshing && !swrCache.isFreshSignForums(SIGN_FORUMS_FRESH_MS)) {
-        void data.loadSignForums();
+      if (signRequestedFor === requestKey) return;
+      signRequestedFor = requestKey;
+      const dateRolled =
+        progress.ensureSignDateCurrent(todayCst) || data.ensureSignForumsDateCurrent();
+      // 超过新鲜度窗口或跨北京自然日时必须核对：昨天的「已签」绝不留到今天，当日切回也不重复请求
+      if (
+        !data.signForumsLoading &&
+        !data.signForumsRefreshing &&
+        (dateRolled || !swrCache.isFreshSignForums(SIGN_FORUMS_FRESH_MS))
+      ) {
+        void data.loadSignForums(dateRolled);
       }
-      if (!progress.signSummary && !progress.signLoading) {
+      if (
+        !progress.signLoading &&
+        (dateRolled || !progress.signSummary || progress.signSummary.dateCst !== todayCst)
+      ) {
         void progress.loadSignStatus();
       }
+      // 必须严格按北京时间今日日期拉取签到日志，防止把昨日历史日志误合并为今日已签
       void api.sign
-        .logs({ account_id: accId, limit: 500 })
+        .logs({ account_id: accId, date: todayCst, limit: 500 })
         .then((logs) => {
+          if (signRequestedFor !== requestKey) return;
+          const todayLogs = logs.filter((l) => l.sign_date_cst === todayCst);
           progress.reconcileSignSnapshot(
-            logs.map((l) => ({ fid: Number(l.fid), status: l.status })),
+            todayLogs.map((l) => ({
+              fid: Number(l.fid),
+              status: l.status,
+              sign_date_cst: l.sign_date_cst,
+            })),
+            { dateCst: todayCst, replace: true },
           );
         })
         .catch(() => {
@@ -72,18 +91,37 @@
     });
   });
 
-  /** 实时合并今日已签集合：旧快照 + 实时进度状态表 */
+  // 切回前台或跨北京时间零点时同步刷新日期键，触发新自然日全量对账
+  $effect(() => {
+    if (typeof document === 'undefined') return;
+    const syncDateOnResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const today = getBeijingDateKey();
+      if (today !== signDoneDateKey) {
+        signDoneDateKey = today;
+        progress.ensureSignDateCurrent(today);
+        data.ensureSignForumsDateCurrent();
+      }
+    };
+    document.addEventListener('visibilitychange', syncDateOnResume);
+    return () => document.removeEventListener('visibilitychange', syncDateOnResume);
+  });
+
+  /** 实时合并今日已签集合：当日快照 + 当日实时进度状态表 */
   const effectiveSignedFids = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read-only Set built inside $derived.by
     const s = new Set<number>();
     if (signSnap && signSnap.forums.length > 0) {
       for (const sf of signSnap.forums) {
         if (sf.is_sign_in) s.add(Number(sf.fid));
       }
     }
-    for (const [fidStr, st] of Object.entries(progress.signForumStatuses)) {
-      if (st === 'success' || st === 'already_signed') {
-        const fid = Number(fidStr);
-        if (fid > 0) s.add(fid);
+    if (progress.signDateCst === signDoneDateKey) {
+      for (const [fidStr, st] of Object.entries(progress.signForumStatuses)) {
+        if (st === 'success' || st === 'already_signed') {
+          const fid = Number(fidStr);
+          if (fid > 0) s.add(fid);
+        }
       }
     }
     return s;
@@ -101,9 +139,11 @@
 
   /** 合并上游全量关注吧与本地已添加吧，默认按等级降序排列 */
   const gridForums = $derived.by<GridForum[]>(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup Map inside $derived.by
     const byId = new Map<number, Forum>();
     for (const f of allForums) byId.set(f.fid, f);
     const merged: GridForum[] = [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside $derived.by
     const seen = new Set<number>();
 
     if (signSnap && signSnap.forums.length > 0) {
@@ -151,6 +191,7 @@
   /** 官方 App 顶部「最近逛的吧」横向大方标条：优先真实浏览足迹，首开无足迹时自动补齐常逛贴吧 */
   const recentStripForums = $derived.by(() => {
     const out: Array<{ fid: number; fname: string; avatar: string; level: number; is_sign_in: boolean }> = [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside $derived.by
     const seen = new Set<number>();
     const byFid = new Map(gridForums.map((f) => [f.fid, f]));
     for (const rf of data.recentForums) {
@@ -183,20 +224,40 @@
     return out;
   });
 
+  const accountSignStatus = $derived(
+    account
+      ? (progress.signStatuses.find(
+          (s) => s.account_id === account.id && s.sign_date_cst === signDoneDateKey,
+        ) ?? null)
+      : null,
+  );
   const signCountKnown = $derived(
     (signSnap !== null && signSnap.forums.length > 0) ||
-      progress.signSummary !== null ||
+      accountSignStatus !== null ||
+      (progress.signSummary !== null && progress.signSummary.dateCst === signDoneDateKey) ||
       effectiveSignedFids.size > 0,
   );
   const totalSignForums = $derived(
     signSnap && signSnap.forums.length > 0
       ? signSnap.forums.length
-      : progress.signSummary?.total ?? gridForums.length,
+      : (accountSignStatus?.total_forums ??
+          (progress.signSummary?.dateCst === signDoneDateKey ? progress.signSummary.total : null) ??
+          gridForums.length),
   );
-  const signLive = $derived(progress.signProgress);
+  const signLive = $derived(
+    progress.signProgress &&
+      progress.signProgress.sign_date_cst === signDoneDateKey &&
+      (!account || progress.signProgress.account_id === account.id)
+      ? progress.signProgress
+      : null,
+  );
   const signedCount = $derived.by(() => {
     const merged = effectiveSignedFids.size;
-    const summarySigned = progress.signSummary?.signed ?? 0;
+    const summarySigned = accountSignStatus
+      ? accountSignStatus.signed_count + accountSignStatus.already_signed_count
+      : progress.signSummary?.dateCst === signDoneDateKey
+        ? progress.signSummary.signed
+        : 0;
     const liveSigned = signLive ? signLive.signed + signLive.already_signed : 0;
     const best = Math.max(merged, summarySigned, liveSigned);
     return totalSignForums > 0 ? Math.min(totalSignForums, best) : best;
@@ -209,22 +270,20 @@
   const signPercent = $derived(
     totalSignForums > 0 ? Math.min(100, Math.round((signProgressDone / totalSignForums) * 100)) : 0,
   );
-  const accountSignStatus = $derived(
-    account ? (progress.signStatuses.find((s) => s.account_id === account.id) ?? null) : null,
-  );
   const failedSignCount = $derived.by(() => {
     let mapFailed = 0;
-    for (const [fidStr, st] of Object.entries(progress.signForumStatuses)) {
-      if (st === 'failed' || st === 'risk_control' || st === 'auth_expired') {
-        const fid = Number(fidStr);
-        if (fid > 0 && !effectiveSignedFids.has(fid)) {
-          mapFailed += 1;
+    if (progress.signDateCst === signDoneDateKey) {
+      for (const [fidStr, st] of Object.entries(progress.signForumStatuses)) {
+        if (st === 'failed' || st === 'risk_control' || st === 'auth_expired') {
+          const fid = Number(fidStr);
+          if (fid > 0 && !effectiveSignedFids.has(fid)) {
+            mapFailed += 1;
+          }
         }
       }
     }
     const statusFailed = accountSignStatus?.failed_count ?? 0;
-    const liveFailed =
-      signLive && (!account || signLive.account_id === account.id) ? signLive.failed : 0;
+    const liveFailed = signLive ? signLive.failed : 0;
     return Math.max(mapFailed, statusFailed, liveFailed);
   });
   const isSigning = $derived(signBusy || progress.signRunning);
@@ -305,13 +364,21 @@
     const poll = async () => {
       if (cancelled) return;
       try {
+        const todayCst = getBeijingDateKey();
+        if (todayCst !== signDoneDateKey) {
+          signDoneDateKey = todayCst;
+        }
         const [statuses, logs] = await Promise.all([
           api.sign.status({ account_id: accId }),
-          api.sign.logs({ account_id: accId, limit: 500 }),
+          api.sign.logs({ account_id: accId, date: todayCst, limit: 500 }),
         ]);
         if (cancelled) return;
+        const effectiveDate = statuses[0]?.sign_date_cst || todayCst;
+        progress.ensureSignDateCurrent(effectiveDate);
         progress.signStatuses = statuses;
-        const accStatus = statuses.find((s) => s.account_id === accId) ?? statuses[0];
+        const accStatus =
+          statuses.find((s) => s.account_id === accId && s.sign_date_cst === effectiveDate) ??
+          statuses[0];
         const total = accStatus?.total_forums ?? totalSignForums;
         const completed = accStatus
           ? accStatus.signed_count + accStatus.already_signed_count + accStatus.failed_count
@@ -322,9 +389,14 @@
             accStatus.pending_count === 0 &&
             completed >= total) ||
           Boolean(accStatus?.stopped_reason);
+        const todayLogs = logs.filter((l) => l.sign_date_cst === effectiveDate);
         progress.reconcileSignSnapshot(
-          logs.map((l) => ({ fid: Number(l.fid), status: l.status })),
-          { total, done: allDone },
+          todayLogs.map((l) => ({
+            fid: Number(l.fid),
+            status: l.status,
+            sign_date_cst: l.sign_date_cst,
+          })),
+          { total, done: allDone, dateCst: effectiveDate, replace: true },
         );
         if (allDone) {
           signBusy = false;

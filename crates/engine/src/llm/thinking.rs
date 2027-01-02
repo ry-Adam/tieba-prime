@@ -114,7 +114,8 @@ pub(super) fn apply_anthropic_thinking(body: &mut Value, provider: &ResolvedProv
                 "budget_tokens": budget,
             });
             let min_max_tokens = budget.saturating_add(2048);
-            if provider.provider.max_tokens < min_max_tokens {
+            // 以请求体实际值为准：采样覆盖可能小于供应商配置的 max_tokens
+            if body["max_tokens"].as_u64().unwrap_or(0) < u64::from(min_max_tokens) {
                 body["max_tokens"] = json!(min_max_tokens);
             }
             if let Some(obj) = body.as_object_mut() {
@@ -193,6 +194,9 @@ pub(super) fn is_incompatible_param_400(error_text: &str) -> bool {
         "temperature",
         "max_tokens",
         "stream_options",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
     ]
     .iter()
     .any(|k| lower.contains(k));
@@ -241,6 +245,13 @@ pub(super) fn strip_incompatible_params(
         }
         if lower.contains("temperature") && obj.remove("temperature").is_some() {
             changed = true;
+        }
+        // 这三项是非 OpenAI 标准的扩展采样参数，严格网关会逐个报错，命中任一即一并剥离
+        const EXTENDED_SAMPLING: [&str; 3] = ["top_k", "min_p", "repetition_penalty"];
+        if EXTENDED_SAMPLING.iter().any(|k| lower.contains(k)) {
+            for key in EXTENDED_SAMPLING {
+                changed |= obj.remove(key).is_some();
+            }
         }
         if protocol == ModelProtocol::OpenAiCompat {
             if lower.contains("max_tokens")

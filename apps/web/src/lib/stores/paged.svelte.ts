@@ -88,6 +88,7 @@ export class PagedList<T> {
       for (;;) {
         const page = await this.fetcher(next);
         if (mine !== this.#seq) return;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside async loader
         const known = new Set(this.rows.map((r) => String(this.key(r))));
         const fresh = page.items.filter((row) => {
           const k = String(this.key(row));

@@ -2,7 +2,7 @@
 
 > 核心请求与响应 DTO 定义在 `crates/domain`（通过 `ts-rs` 导出至 `apps/web/src/lib/types/generated/`）。  
 > 桌面端本地默认监听 `http://127.0.0.1:<port>`，移动端支持本机回环或远端云服务地址，云端 Docker 同端口托管前端静态资源与 API。  
-> 本文档列出主要接口分组；后端 `crates/server/src/routes/mod.rs` 当前共注册 174 条路由（含签到、收藏、历史、热榜、消息、离线存档、黑名单、顶帖、媒体代理、知识库同步等扩展接口），完整路由表与参数定义以源码为准。
+> 本文档列出主要接口分组；后端 `crates/server/src/routes/mod.rs` 当前共注册 200 条 `/api/*` 路径（251 个方法路由，含签到、收藏、历史、热榜、消息、离线存档、黑名单、顶帖、媒体代理、知识库同步、RP 角色卡/预设/世界书与语音转写等扩展接口），完整路由表与参数定义以源码为准。
 
 ## 响应包装
 - 常规 JSON 端点统一使用 `{ "ok": true, "data": T }`；错误返回 `{ "ok": false, "error": string, "code": string }`。WebSocket（`/api/ws`）及导出/媒体代理等非普通 JSON 端点除外。
@@ -76,7 +76,10 @@
 - `GET/PUT /api/assistant/config` -> `AssistantConfig`
 - `GET    /api/assistant/sessions/{session_id}/messages` -> `AssistantChatMessage[]`
 - `POST   /api/assistant/chat` -> `AssistantChatRequest` -> `AssistantChatMessage`
+- `POST   /api/assistant/chat/stream` -> `AssistantChatRequest` -> SSE 流式助手回复
+- `POST   /api/assistant/transcribe` -> `TranscribeAudioRequest` -> `TranscribeAudioResponse`（云端 STT 语音转写，请求体上限 24 MiB）
 - `POST   /api/assistant/confirm/{token}` -> `{ confirm: bool }` -> `AssistantChatMessage`（一次性人工确认单）
+- `GET    /api/assistant/rp/overview` -> `RpOverview`（另有 `/api/assistant/rp/{characters,personas,presets,lore-packs}` CRUD 与导入/导出、会话 RP 绑定 `/api/assistant/sessions/{session_id}/rp` 与 `prompt-preview` 等端点）
 - `GET    /api/audit-logs?limit=100` -> `AuditEvent[]`
 
 ## 7. 多渠道提醒

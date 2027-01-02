@@ -372,9 +372,8 @@ pub(crate) fn is_allowed_ws_origin_for_mode(origin: &str, cloud_mode: bool) -> b
 }
 
 fn ws_uses_cloud_origin_policy(state: &AppState) -> bool {
-    let mode_lower = state.config.mode.trim().to_ascii_lowercase();
     is_cloud_env()
-        || matches!(mode_lower.as_str(), "cloud" | "cloud_server")
+        || crate::cli::is_strict_remote_mode(&state.config.mode)
         || state.auth.admin_password_enabled()
 }
 
@@ -512,7 +511,11 @@ fn validate_media_url(raw: &str) -> Result<reqwest::Url, &'static str> {
     }
     let host = parsed
         .host_str()
-        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+        .map(|h| {
+            h.trim_matches(|c| c == '[' || c == ']')
+                .trim_end_matches('.')
+                .to_ascii_lowercase()
+        })
         .ok_or("媒体地址缺少主机名")?;
     if host.parse::<IpAddr>().is_ok() {
         return Err("不允许直接访问 IP 地址");
@@ -533,33 +536,8 @@ fn validate_media_url(raw: &str) -> Result<reqwest::Url, &'static str> {
 }
 
 /// 判断 IP 是否属于禁止出站访问的私网/回环/链路本地/元数据/保留地址。
-pub(crate) fn is_forbidden_outbound_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast()
-                || (v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]))
-                || (v4.octets()[0] == 198 && matches!(v4.octets()[1], 18 | 19))
-                || v4.octets()[0] == 0
-        }
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_forbidden_outbound_ip(IpAddr::V4(mapped));
-            }
-            let seg0 = v6.segments()[0];
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (seg0 & 0xfe00) == 0xfc00
-                || (seg0 & 0xffc0) == 0xfe80
-        }
-    }
+pub fn is_forbidden_outbound_ip(ip: std::net::IpAddr) -> bool {
+    tieba_prime_engine::is_private_or_reserved_ip(ip)
 }
 
 /// 异步解析主机名并拒绝任何私网/回环/链路本地/元数据 IP，返回可固定绑定的公网 SocketAddr 列表。

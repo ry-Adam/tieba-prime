@@ -1,4 +1,5 @@
 import { ApiError, api, errorText, type PatrolStatus } from '../api';
+import { getBeijingDateKey, sanitizeSignForumsForDate } from '../utils/beijing-date';
 import type {
   Account,
   AssistantConfig,
@@ -230,6 +231,7 @@ class DataStore {
   #seenNotices = $state(readSeenNotices(swrCache.scope));
   #appealBaseline = $state(readAppealBaseline(swrCache.scope));
   moderationReminders = $state<ModerationRemindersSummary | null>(null);
+  #signForumsDateCst: string | null = swrCache.getSignForums() ? getBeijingDateKey() : null;
   #remindersAt = 0;
   #remindersSeq = 0;
   #patrolStatusAt = 0;
@@ -449,8 +451,12 @@ class DataStore {
     if (this.#remindersListenerBound || typeof document === 'undefined') return;
     this.#remindersListenerBound = true;
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.hasManagedForums) {
+      if (document.visibilityState !== 'visible') return;
+      if (this.hasManagedForums) {
         void this.refreshModerationReminders(false);
+      }
+      if (this.ensureSignForumsDateCurrent() && this.accounts.value.length > 0) {
+        void this.loadSignForums(true);
       }
     });
   }
@@ -521,6 +527,7 @@ class DataStore {
     this.deletedTids = [];
     this.signForumsLoading = false;
     this.signForumsRefreshing = false;
+    this.#signForumsDateCst = null;
     this.resetMessages();
     this.#hydrateMessageSummary();
 
@@ -683,6 +690,7 @@ class DataStore {
     this.signForums = null;
     this.signForumsLoading = false;
     this.signForumsRefreshing = false;
+    this.#signForumsDateCst = null;
     this.patrolRaw = null;
     this.patrolLog = [];
     this.moderationReminders = null;
@@ -781,14 +789,36 @@ class DataStore {
     }
   }
 
+  /** 跨北京时间零点时立刻剥离内存中的昨日已签标记，避免隔夜驻留后误显“已签” */
+  ensureSignForumsDateCurrent(nowMs: number = Date.now()): boolean {
+    const todayCst = getBeijingDateKey(nowMs);
+    if (!this.signForums || !this.#signForumsDateCst || this.#signForumsDateCst === todayCst) {
+      return false;
+    }
+    const { snapshot } = sanitizeSignForumsForDate(
+      this.signForums,
+      Date.parse(`${this.#signForumsDateCst}T00:00:00+08:00`),
+      nowMs,
+    );
+    this.signForums = snapshot;
+    this.#signForumsDateCst = todayCst;
+    return true;
+  }
+
   async loadSignForums(forceRefresh = false): Promise<SignForumListSnapshot | null> {
     if (!this.accounts.value.length) {
       this.signForums = null;
+      this.#signForumsDateCst = null;
       return null;
     }
+    const rolledOver = this.ensureSignForumsDateCurrent();
     const cached = swrCache.getSignForums();
-    if (cached && !this.signForums) this.signForums = cached;
-    if (cached && !forceRefresh) {
+    if (cached && !this.signForums) {
+      this.signForums = cached;
+      this.#signForumsDateCst = getBeijingDateKey();
+    }
+    const mustRefresh = forceRefresh || rolledOver;
+    if (cached && !mustRefresh) {
       this.signForumsRefreshing = true;
     } else if (!this.signForums) {
       this.signForumsLoading = true;
@@ -797,11 +827,12 @@ class DataStore {
     const epoch = this.#scopeEpoch;
     const mine = ++this.#signForumsSeq;
     try {
-      const snap = await api.getSignForums();
+      const snap = await api.getSignForums(mustRefresh);
       if (mine !== this.#signForumsSeq || epoch !== this.#scopeEpoch || swrCache.scope !== scope) {
         return null;
       }
       this.signForums = snap;
+      this.#signForumsDateCst = getBeijingDateKey();
       swrCache.setSignForums(snap, scope);
       return snap;
     } catch {
@@ -815,6 +846,7 @@ class DataStore {
   }
 
   markForumSigned(fid: number): void {
+    this.ensureSignForumsDateCurrent();
     swrCache.patchSignForum(fid, true);
     if (!this.signForums) return;
     let matched = false;
@@ -825,6 +857,7 @@ class DataStore {
     });
     if (matched) {
       this.signForums = { ...this.signForums, forums: nextForums };
+      this.#signForumsDateCst = getBeijingDateKey();
     }
   }
 

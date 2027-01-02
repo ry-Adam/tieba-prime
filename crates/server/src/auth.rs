@@ -485,6 +485,18 @@ pub async fn require_auth(
         return next.run(req).await;
     }
     if !state.auth.auth_required() {
+        // 远端/自托管模式未配置任何鉴权凭据时一律拒绝访问，避免经反代 Host: localhost 绕过鉴权
+        if crate::cli::is_strict_remote_mode(&state.config.mode) && !state.config.fixture_mode {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "ok": false,
+                    "error": "远端或自托管模式未配置访问凭据，已拒绝未认证请求",
+                    "code": "missing_auth_config"
+                })),
+            )
+                .into_response();
+        }
         // D1-03: 本地免登录模式下拒绝非回环 Host 头，防御 DNS rebinding
         if let Some(host_val) = req.headers().get(header::HOST) {
             let Ok(host_str) = host_val.to_str() else {

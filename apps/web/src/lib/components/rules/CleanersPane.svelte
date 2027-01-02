@@ -48,7 +48,9 @@
   const GROUP_TAIL_RE = /^(.+?)\s*([❶-❿➊-➓①-⑩⒈-⒑㈠-㈩](?:\s*[→=]\s*\d+)?|[A-Z]|[0-9]+)$/;
 
   function buildEntries(list: TextCleaner[], stageKey: string): CleanerEntry[] {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local grouping Maps inside pure helper
     const groups = new Map<string, Array<{ item: TextCleaner; index: number; tail: string }>>();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local index Map inside pure helper
     const firstIndex = new Map<string, number>();
     list.forEach((item, index) => {
       const m = item.name.trim().match(GROUP_TAIL_RE);

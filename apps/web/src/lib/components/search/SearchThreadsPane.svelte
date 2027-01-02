@@ -83,7 +83,7 @@
                 <span>{countText(item.reply_num)}</span>
               </span>
             {:else if item.is_reply}
-              <span class="ml-auto inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-[10px]">
+              <span class="ml-auto inline-flex items-center gap-1 rounded-sm bg-sunken px-1.5 py-0.5 text-[10px]">
                 <MessageSquare size={10} />回复
               </span>
             {/if}
@@ -167,15 +167,15 @@
         {#each { length: 5 } as _, i (i)}
           <div class="space-y-2 px-4 py-3.5">
             <div class="flex items-center gap-2">
-              <span class="block h-4 animate-pulse rounded bg-sunken {i % 2 === 0 ? 'w-3/5' : 'w-2/3'}"></span>
+              <span class="block h-4 animate-pulse rounded-sm bg-sunken {i % 2 === 0 ? 'w-3/5' : 'w-2/3'}"></span>
               <span class="ml-auto block h-5 w-14 shrink-0 animate-pulse rounded-full bg-sunken/75"></span>
             </div>
-            <span class="block h-3.5 w-full animate-pulse rounded bg-sunken/75"></span>
-            <span class="block h-3.5 w-4/5 animate-pulse rounded bg-sunken/65"></span>
+            <span class="block h-3.5 w-full animate-pulse rounded-sm bg-sunken/75"></span>
+            <span class="block h-3.5 w-4/5 animate-pulse rounded-sm bg-sunken/65"></span>
             <div class="flex items-center gap-2 pt-0.5">
-              <span class="block h-3 w-16 animate-pulse rounded bg-sunken/70"></span>
-              <span class="block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
-              <span class="ml-auto block h-3 w-10 animate-pulse rounded bg-sunken/65"></span>
+              <span class="block h-3 w-16 animate-pulse rounded-sm bg-sunken/70"></span>
+              <span class="block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
+              <span class="ml-auto block h-3 w-10 animate-pulse rounded-sm bg-sunken/65"></span>
             </div>
           </div>
         {/each}

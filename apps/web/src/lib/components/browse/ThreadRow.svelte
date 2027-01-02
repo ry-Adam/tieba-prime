@@ -76,7 +76,6 @@
   <FoldBar note={mode === 'collapsed' ? thread.title : ''} badges={thread.badges} onexpand={() => (expanded = true)} />
 {:else}
   <!-- 右键只是快捷方式，同样的操作在「…」里都有 -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <article
     class="group relative flex gap-2.5 border-b border-line px-4 py-2.5 transition-colors hover:bg-hover max-md:px-3.5 {mode === 'highlighted'
       ? 'bg-accent-soft'

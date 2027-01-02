@@ -87,6 +87,7 @@ export class ThreadBookmarkController {
       return;
     }
     const optimisticFloor = Math.max(1, resolveCurrentVisibleFloor(this.getScroller()));
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- one-shot timestamp string inside action handler
     const nowIso = new Date().toISOString();
     const payload = {
       tid,

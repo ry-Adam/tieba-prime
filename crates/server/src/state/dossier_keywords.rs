@@ -320,7 +320,9 @@ pub(super) fn clean_tieba_post_text(raw: &str) -> String {
             no_url.push(' ');
             idx += skip;
         } else {
-            let ch = slice.chars().next().unwrap();
+            let Some(ch) = slice.chars().next() else {
+                break;
+            };
             no_url.push(ch);
             idx += ch.len_utf8();
         }

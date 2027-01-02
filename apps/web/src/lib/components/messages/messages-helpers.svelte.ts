@@ -84,6 +84,7 @@ export class MessageFeed<T> {
       if (first) {
         this.items = res.items;
       } else {
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside async loader
         const seen = new Set(this.items.map(this.keyOf));
         this.items = [...this.items, ...res.items.filter((x) => !seen.has(this.keyOf(x)))];
       }
@@ -145,7 +146,9 @@ export function agreeActionLabel(item: TiebaAgreeItem): string {
 export function noticeTime(value: string): string {
   const d = toDate(value);
   if (!d) return '';
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary Date instances inside pure formatter
   const now = new Date();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary Date instance inside pure formatter
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   if (d.toDateString() === now.toDateString()) return formatClock(d);
   if (d.toDateString() === yesterday.toDateString()) return `昨天 ${formatClock(d)}`;
@@ -191,6 +194,7 @@ export function resolveNoticeForum(
   }
   if (link) {
     try {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary URL parser inside pure helper
       const u = new URL(link);
       const kw = u.searchParams.get('word') || u.searchParams.get('kw') || '';
       if (kw) {
@@ -211,6 +215,7 @@ export function resolveNoticeForum(
 
 export function timeAgoText(val: number | string): string {
   if (!val) return '';
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary Date inside pure formatter
   const d = typeof val === 'number' ? new Date(val > 1e12 ? val : val * 1000) : new Date(val);
   if (Number.isNaN(d.getTime())) return '';
   const diff = Math.floor((Date.now() - d.getTime()) / 1000);

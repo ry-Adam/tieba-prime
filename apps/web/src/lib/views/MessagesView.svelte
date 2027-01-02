@@ -379,8 +379,8 @@
       <div class="flex gap-3 px-4 py-3.5">
         <span class="size-10 shrink-0 animate-pulse rounded-full bg-ink/10 dark:bg-white/[0.08]"></span>
         <div class="min-w-0 flex-1 space-y-2 py-0.5">
-          <span class="block h-3.5 w-1/3 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08]"></span>
-          <span class="block h-3.5 w-4/5 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08]"></span>
+          <span class="block h-3.5 w-1/3 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08]"></span>
+          <span class="block h-3.5 w-4/5 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08]"></span>
         </div>
       </div>
     {/each}

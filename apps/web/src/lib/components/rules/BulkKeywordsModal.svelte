@@ -45,6 +45,7 @@
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
     const existingSet = new Set(existing.map((k) => k.trim().toLowerCase()));
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Set inside $derived.by
     const seen = new Set<string>();
     const added: string[] = [];
     let duplicates = 0;

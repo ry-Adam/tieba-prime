@@ -200,6 +200,30 @@ impl RoutedLlmClient {
         self.health.is_in_cooldown(provider_id, now)
     }
 
+    /// 把调用方对本次请求的调整（预设采样参数、收紧或抬高的输出上限）套用到实际路由到的模型上；
+    /// 地址、模型名与密钥始终以路由结果为准。
+    fn with_caller_overrides(
+        &self,
+        target: &ResolvedProvider,
+        caller: Option<&ResolvedProvider>,
+    ) -> ResolvedProvider {
+        let mut out = target.clone();
+        let Some(caller) = caller else {
+            return out;
+        };
+        if caller.sampling_overrides.is_some() {
+            out.sampling_overrides = caller.sampling_overrides.clone();
+        }
+        let changed_max_tokens = self
+            .providers
+            .get(&caller.provider.id)
+            .is_none_or(|p| p.provider.max_tokens != caller.provider.max_tokens);
+        if changed_max_tokens {
+            out.provider.max_tokens = caller.provider.max_tokens;
+        }
+        out
+    }
+
     pub fn record_provider_success(&self, provider_id: &str) {
         self.health.record_success(provider_id);
     }
@@ -259,6 +283,31 @@ impl RoutedLlmClient {
         tools: &[LlmToolDef],
         reserve_tokens: u64,
     ) -> Result<LlmResponse, EngineError> {
+        self.complete_routed(role, None, messages, tools, reserve_tokens)
+            .await
+    }
+
+    /// 同 [`Self::complete_for_role`]，额外沿用调用方的采样参数与输出上限
+    pub async fn complete_for_role_as(
+        &self,
+        role: &str,
+        caller: &ResolvedProvider,
+        messages: &[LlmMessage],
+        tools: &[LlmToolDef],
+    ) -> Result<LlmResponse, EngineError> {
+        let est = estimate_request_tokens(messages, tools);
+        self.complete_routed(role, Some(caller), messages, tools, est)
+            .await
+    }
+
+    async fn complete_routed(
+        &self,
+        role: &str,
+        caller: Option<&ResolvedProvider>,
+        messages: &[LlmMessage],
+        tools: &[LlmToolDef],
+        reserve_tokens: u64,
+    ) -> Result<LlmResponse, EngineError> {
         let now = Utc::now();
         let initial = self
             .resolve_provider_for_role(role)
@@ -289,7 +338,8 @@ impl RoutedLlmClient {
             self.budget
                 .try_reserve(reserve_tokens, self.routing.daily_token_budget, now)?;
 
-        match self.client.complete(primary, messages, tools).await {
+        let request = self.with_caller_overrides(primary, caller);
+        match self.client.complete(&request, messages, tools).await {
             Ok(resp) => {
                 self.record_provider_success(&primary.provider.id);
                 self.settle_completed(reservation, &resp.usage);
@@ -314,7 +364,8 @@ impl RoutedLlmClient {
                         error = %primary_err,
                         "主模型调用失败，尝试切换备用模型"
                     );
-                    match self.client.complete(fb, messages, tools).await {
+                    let request = self.with_caller_overrides(fb, caller);
+                    match self.client.complete(&request, messages, tools).await {
                         Ok(resp) => {
                             self.record_provider_success(&fb.provider.id);
                             self.settle_completed(fb_reservation, &resp.usage);
@@ -338,6 +389,29 @@ impl RoutedLlmClient {
     pub async fn stream_complete_for_role(
         &self,
         role: &str,
+        messages: &[LlmMessage],
+        tools: &[LlmToolDef],
+    ) -> Result<Pin<Box<dyn Stream<Item = Result<LlmStreamChunk, EngineError>> + Send>>, EngineError>
+    {
+        self.stream_routed(role, None, messages, tools).await
+    }
+
+    /// 同 [`Self::stream_complete_for_role`]，额外沿用调用方的采样参数与输出上限
+    pub async fn stream_complete_for_role_as(
+        &self,
+        role: &str,
+        caller: &ResolvedProvider,
+        messages: &[LlmMessage],
+        tools: &[LlmToolDef],
+    ) -> Result<Pin<Box<dyn Stream<Item = Result<LlmStreamChunk, EngineError>> + Send>>, EngineError>
+    {
+        self.stream_routed(role, Some(caller), messages, tools).await
+    }
+
+    async fn stream_routed(
+        &self,
+        role: &str,
+        caller: Option<&ResolvedProvider>,
         messages: &[LlmMessage],
         tools: &[LlmToolDef],
     ) -> Result<Pin<Box<dyn Stream<Item = Result<LlmStreamChunk, EngineError>> + Send>>, EngineError>
@@ -373,7 +447,8 @@ impl RoutedLlmClient {
             .budget
             .try_reserve(est, self.routing.daily_token_budget, now)?;
 
-        match self.client.stream_complete(primary, messages, tools).await {
+        let request = self.with_caller_overrides(primary, caller);
+        match self.client.stream_complete(&request, messages, tools).await {
             Ok(inner) => Ok(Box::pin(TrackedLlmStream {
                 inner,
                 budget: self.budget.clone(),
@@ -401,7 +476,8 @@ impl RoutedLlmClient {
                         error = %primary_err,
                         "主模型流式握手失败，尝试切换备用模型"
                     );
-                    match self.client.stream_complete(fb, messages, tools).await {
+                    let request = self.with_caller_overrides(fb, caller);
+                    match self.client.stream_complete(&request, messages, tools).await {
                         Ok(inner) => Ok(Box::pin(TrackedLlmStream {
                             inner,
                             budget: self.budget.clone(),

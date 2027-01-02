@@ -298,17 +298,17 @@
           <div class="size-8 shrink-0 animate-pulse rounded-full bg-sunken"></div>
           <div class="min-w-0 flex-1">
             <div class="flex h-4 items-center gap-1.5">
-              <div class="h-3 w-20 animate-pulse rounded bg-sunken"></div>
-              <div class="ml-auto h-3 w-12 animate-pulse rounded bg-sunken/80"></div>
+              <div class="h-3 w-20 animate-pulse rounded-sm bg-sunken"></div>
+              <div class="ml-auto h-3 w-12 animate-pulse rounded-sm bg-sunken/80"></div>
             </div>
-            <div class="mt-2 h-4 animate-pulse rounded bg-sunken {row % 2 === 0 ? 'w-4/5' : 'w-2/3'}"></div>
-            <div class="mt-1.5 h-3.5 w-full animate-pulse rounded bg-sunken/75"></div>
-            <div class="mt-1 h-3.5 w-3/4 animate-pulse rounded bg-sunken/65"></div>
+            <div class="mt-2 h-4 animate-pulse rounded-sm bg-sunken {row % 2 === 0 ? 'w-4/5' : 'w-2/3'}"></div>
+            <div class="mt-1.5 h-3.5 w-full animate-pulse rounded-sm bg-sunken/75"></div>
+            <div class="mt-1 h-3.5 w-3/4 animate-pulse rounded-sm bg-sunken/65"></div>
             <div class="mt-1.5 flex min-h-8 items-center gap-3">
-              <div class="h-4 w-10 animate-pulse rounded bg-sunken/70"></div>
-              <div class="h-4 w-10 animate-pulse rounded bg-sunken/70"></div>
-              <div class="h-4 w-10 animate-pulse rounded bg-sunken/70"></div>
-              <div class="ml-auto size-5 animate-pulse rounded bg-sunken/60"></div>
+              <div class="h-4 w-10 animate-pulse rounded-sm bg-sunken/70"></div>
+              <div class="h-4 w-10 animate-pulse rounded-sm bg-sunken/70"></div>
+              <div class="h-4 w-10 animate-pulse rounded-sm bg-sunken/70"></div>
+              <div class="ml-auto size-5 animate-pulse rounded-sm bg-sunken/60"></div>
             </div>
           </div>
         </div>
@@ -330,7 +330,7 @@
         </button>
       </div>
     {:else if (loading || refreshing) && page >= 1}
-      <div class="pointer-events-none sticky top-2 z-10 float-right mr-3 inline-flex items-center gap-1 rounded-full border border-line bg-panel/90 px-2 py-0.5 text-[11px] text-ink-3 shadow-sm backdrop-blur">
+      <div class="pointer-events-none sticky top-2 z-10 float-right mr-3 inline-flex items-center gap-1 rounded-full border border-line bg-panel/90 px-2 py-0.5 text-[11px] text-ink-3 shadow-sm backdrop-blur-sm">
         <LoaderCircle size={11} class="animate-spin" />更新中
       </div>
     {/if}

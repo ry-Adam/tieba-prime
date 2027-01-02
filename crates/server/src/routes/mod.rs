@@ -157,8 +157,7 @@ impl From<anyhow::Error> for ApiError {
 /// - 合法本机回环免密模式（Lite / 桌面单机且非云端模式）或离线演示模式允许放行
 /// - 云端或非回环监听却未配置任何访问凭证时一律拒绝（401）
 pub(crate) fn ensure_strict_auth(state: &AppState) -> Result<(), ApiError> {
-    let mode = state.config.mode.trim().to_ascii_lowercase();
-    let is_cloud = mode == "cloud" || mode == "cloud_server";
+    let is_cloud = crate::cli::is_strict_remote_mode(&state.config.mode);
     let is_loopback_no_auth =
         !state.auth.auth_required() && !is_cloud && crate::cli::is_loopback_host(&state.config.host);
     if state.auth.auth_required() || is_loopback_no_auth || state.config.fixture_mode {
@@ -241,10 +240,11 @@ async fn interactive_read_lane(
 
 /// 角色卡 / 预设 / 世界书导入请求体上限（8 MiB 文件经 Base64 或 JSON 转义后）
 const RP_IMPORT_BODY_LIMIT: usize = 16 * 1024 * 1024;
+/// 语音转写请求体上限（15 MiB 音频经 Base64 编码和 JSON 封装后约 20 MiB+）
+const TRANSCRIBE_BODY_LIMIT: usize = 24 * 1024 * 1024;
 
 pub fn build_router(state: AppState) -> Router {
-    let mode_lower = state.config.mode.trim().to_ascii_lowercase();
-    let is_cloud = mode_lower == "cloud" || mode_lower == "cloud_server";
+    let is_cloud = crate::cli::is_strict_remote_mode(&state.config.mode);
     let cors = if is_cloud {
         let mut allowed_origins = Vec::new();
         if let Ok(raw) = std::env::var("TIEBA_PRIME_ALLOWED_ORIGINS") {
@@ -579,6 +579,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/assistant/chat", post(assistant::chat))
         .route("/api/assistant/chat/stream", post(assistant::chat_stream))
+        .route(
+            "/api/assistant/transcribe",
+            post(assistant::transcribe_audio)
+                .layer(DefaultBodyLimit::max(TRANSCRIBE_BODY_LIMIT)),
+        )
         .route("/api/assistant/draft-reply", post(automation::draft_reply))
         .route(
             "/api/assistant/confirm/{token}",

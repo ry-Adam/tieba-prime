@@ -247,7 +247,7 @@
   {const note = $derived(data.noteOf(author))}
   {const remarks = $derived(note ? [note.alias, ...note.tags].filter(Boolean) : [])}
   <button
-    class="relative z-10 min-w-0 truncate rounded text-left font-medium text-ink hover:text-accent-text pointer-coarse:-my-2 pointer-coarse:py-2"
+    class="relative z-10 min-w-0 truncate rounded-sm text-left font-medium text-ink hover:text-accent-text pointer-coarse:-my-2 pointer-coarse:py-2"
     onclick={() => openAuthor(author)}>{displayName(author)}</button
   >
   {#if hasInvisibleNickname(author)}
@@ -275,7 +275,6 @@
   <FoldBar note={post.floor > 0 ? `${post.floor} 楼` : '回复'} badges={post.badges} onexpand={() => (expanded = true)} />
 {:else}
   <!-- 右键只是快捷方式，同样的操作在「…」里都有 -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <article
     data-pid={post.pid}
     data-layout={classic ? 'classic' : 'stream'}
@@ -362,7 +361,7 @@
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class="read text-read {classic && !post.badges.length ? 'mt-0.5 md:mt-0' : 'mt-0.5'} {onReplyFloor
-          ? 'cursor-pointer rounded transition-colors hover:bg-hover/35'
+          ? 'cursor-pointer rounded-sm transition-colors hover:bg-hover/35'
           : ''}"
         onclick={(e) => {
           if (!onReplyFloor || shouldIgnoreReplyClick(e)) return;
@@ -395,7 +394,7 @@
             <button
               type="button"
               data-testid="post-reply-btn"
-              class="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-3 transition-colors hover:bg-hover hover:text-ink max-md:min-h-9 pointer-coarse:min-h-9"
+              class="inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] text-ink-3 transition-colors hover:bg-hover hover:text-ink max-md:min-h-9 pointer-coarse:min-h-9"
               onclick={(e) => {
                 e.stopPropagation();
                 onReplyFloor(post);
@@ -443,7 +442,7 @@
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div
               data-cid={comment.cid}
-              class="group flex items-start gap-1 rounded px-0.5 py-0.5 transition-colors {onReplyComment || onOpenComments
+              class="group flex items-start gap-1 rounded-sm px-0.5 py-0.5 transition-colors {onReplyComment || onOpenComments
                 ? 'cursor-pointer hover:bg-hover/60'
                 : ''} {targetCid === comment.cid ? 'bg-accent-soft ring-1 ring-accent/30' : ''}"
               onclick={(e) => {
@@ -465,7 +464,7 @@
               <div class="min-w-0 flex-1 text-[length:var(--read-sub-size,12px)] leading-[1.45]">
                 <span class="inline-flex flex-wrap items-center gap-1 align-baseline font-medium text-ink-2">
                   <button
-                    class="relative z-10 min-w-0 truncate rounded text-left font-medium text-ink-2 hover:text-accent-text"
+                    class="relative z-10 min-w-0 truncate rounded-sm text-left font-medium text-ink-2 hover:text-accent-text"
                     onclick={() => openAuthor(comment.author)}>{displayName(comment.author)}</button
                   >
                   {#if hasInvisibleNickname(comment.author)}

@@ -61,7 +61,7 @@
       {#if !batchRunning}
         <button
           type="button"
-          class="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-hover hover:text-ink"
+          class="flex size-5 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
           aria-label="收起进度"
           onclick={() => progress.dismissBatchPlan()}
         >

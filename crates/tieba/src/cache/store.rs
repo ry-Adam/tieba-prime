@@ -340,11 +340,22 @@ impl<G: TiebaGateway + ?Sized> CachedTiebaGateway<G> {
     /// 返回 `(仍有效的关注列表缓存, 本次运行中的关注变更)`。
     pub fn local_follow_state(&self, bduss: &str) -> (Option<HashSet<i64>>, HashMap<i64, bool>) {
         let auth = auth_fingerprint(bduss, None);
+        let today_key = format!("sign_forum_list:{auth}:{}", beijing_cst_date_key());
+        let prefix = format!("sign_forum_list:{auth}:");
+        let now = Instant::now();
         let guard = lock_unpoisoned(&self.state);
         let listed = guard
             .entries
-            .get(&format!("sign_forum_list:{auth}"))
-            .filter(|entry| entry.stale_until > Instant::now())
+            .get(&today_key)
+            .filter(|entry| entry.stale_until > now)
+            .or_else(|| {
+                guard
+                    .entries
+                    .iter()
+                    .filter(|(k, entry)| k.starts_with(&prefix) && entry.stale_until > now)
+                    .max_by_key(|(_, entry)| entry.inserted_at)
+                    .map(|(_, entry)| entry)
+            })
             .and_then(|entry| match &entry.value {
                 CachedValue::SignForumList(snap) => Some(snap.forums.iter().map(|f| f.fid).collect()),
                 _ => None,

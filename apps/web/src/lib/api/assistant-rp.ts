@@ -1,5 +1,6 @@
 import type {
   AssistantChatMessage,
+  AssistantReplyLength,
   JsonValue,
   LoreEntry,
   LoreSecondaryLogic,
@@ -99,6 +100,7 @@ export interface RpSamplerSettings {
   min_p?: number | null;
   presence_penalty?: number | null;
   frequency_penalty?: number | null;
+  max_context?: number | null;
   max_tokens?: number | null;
 }
 
@@ -132,6 +134,8 @@ export interface RpPreset {
   cleaner_ids?: string[];
   permissions?: RpPresetPermissions | null;
   thinking_display?: string | null;
+  /** 回复篇幅覆盖；null / 缺省表示跟随全局助手配置 */
+  reply_length?: AssistantReplyLength | null;
   is_default?: boolean;
   updated_at?: string;
   created_at?: string;
@@ -225,7 +229,7 @@ export interface RpPromptPreviewMessage {
 export interface RpPromptPreview {
   messages: RpPromptPreviewMessage[];
   total_estimated_tokens: number;
-  max_context?: number;
+  max_context?: number | null;
   lore_tokens?: number;
   lore_budget?: number;
   lore_token_budget?: number;

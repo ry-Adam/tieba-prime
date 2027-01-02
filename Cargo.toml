@@ -8,11 +8,10 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/ry-Adam/tieba-prime"
-homepage = "https://github.com/ry-Adam/tieba-prime"
 
 [workspace.dependencies]
 tieba-prime-domain = { path = "crates/domain" }

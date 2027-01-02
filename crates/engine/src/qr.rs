@@ -75,11 +75,32 @@ pub fn is_private_or_reserved_ip(ip: IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_private_v4(v4);
             }
+            let seg = v6.segments();
+            // IPv4-compatible ::a.b.c.d
+            let is_compat_v4 = seg[..6] == [0; 6] && is_private_v4(Ipv4Addr::new(
+                (seg[6] >> 8) as u8,
+                seg[6] as u8,
+                (seg[7] >> 8) as u8,
+                seg[7] as u8,
+            ));
+            // 6to4 2002::/16 嵌套 IPv4 校验
+            let is_6to4_private = seg[0] == 0x2002 && is_private_v4(Ipv4Addr::new(
+                (seg[1] >> 8) as u8,
+                seg[1] as u8,
+                (seg[2] >> 8) as u8,
+                seg[2] as u8,
+            ));
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00 // ULA fc00::/7
-                || (v6.segments()[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (seg[0] & 0xfe00) == 0xfc00 // ULA fc00::/7
+                || (seg[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (seg[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8) // documentation 2001:db8::/32
+                || (seg[0] == 0x2001 && seg[1] == 0x0000) // Teredo 2001::/32
+                || (seg[0] == 0x0064 && seg[1] == 0xff9b && (seg[2] == 0x0000 || seg[2] == 0x0001)) // NAT64
+                || is_compat_v4
+                || is_6to4_private
         }
     }
 }
@@ -95,6 +116,8 @@ fn is_private_v4(v4: Ipv4Addr) -> bool {
         || v4.is_multicast()
         || oct[0] == 0
         || (oct[0] == 100 && (64..=127).contains(&oct[1])) // CGNAT 100.64.0.0/10
+        || (oct[0] == 198 && matches!(oct[1], 18 | 19)) // benchmarking 198.18.0.0/15
+        || oct[0] >= 240 // reserved Class E 240.0.0.0/4
 }
 
 /// 仅允许贴吧官方图床域名，拦截直连 IP / 内网地址，并将存量 `http://` 规范化升级为 `https://`。

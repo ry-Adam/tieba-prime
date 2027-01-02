@@ -12,7 +12,7 @@ use flate2::write::ZlibEncoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tieba_prime_domain::{
-    LoreEntry, LorePosition, LoreRole, LoreScope, LoreSecondaryLogic, PromptStep,
+    AssistantReplyLength, LoreEntry, LorePosition, LoreRole, LoreScope, LoreSecondaryLogic, PromptStep,
     RP_PRIVATE_LORE_PACK_PREFIX, RpCharacterCard, RpLorePackMeta, RpPreset, RpSamplingParams,
     TIEBA_PRIME_CARD_FORMAT, TextCleaner, TextCleanerStage, TiebaPrimeCardBundle,
     is_rp_private_lore_pack,
@@ -177,17 +177,26 @@ struct PngChunk<'a> {
 
 /// 按序切分 PNG 块，止于 `IEND`（含）
 fn png_chunks(png_bytes: &[u8]) -> Result<Vec<PngChunk<'_>>, EngineError> {
+    const MAX_PNG_CHUNKS: usize = 4096;
     check_png_header(png_bytes)?;
     let mut offset = 8usize;
     let mut chunks = Vec::new();
     while offset < png_bytes.len() {
+        if chunks.len() >= MAX_PNG_CHUNKS {
+            return Err(EngineError::InvalidInput(format!(
+                "PNG 块数量超过上限（{MAX_PNG_CHUNKS}）"
+            )));
+        }
         let len_end = offset
             .checked_add(4)
             .ok_or_else(|| EngineError::InvalidInput("PNG 块长度溢出".to_string()))?;
         if len_end > png_bytes.len() {
             return Err(EngineError::InvalidInput("PNG 块头被截断".to_string()));
         }
-        let chunk_len = u32::from_be_bytes(png_bytes[offset..len_end].try_into().unwrap()) as usize;
+        let len_bytes: [u8; 4] = png_bytes[offset..len_end]
+            .try_into()
+            .map_err(|_| EngineError::InvalidInput("PNG 块头长度无效".to_string()))?;
+        let chunk_len = u32::from_be_bytes(len_bytes) as usize;
         let type_end = len_end
             .checked_add(4)
             .ok_or_else(|| EngineError::InvalidInput("PNG 块类型偏移溢出".to_string()))?;
@@ -1066,6 +1075,15 @@ pub fn import_sillytavern_preset_json(
         .filter(|s| !s.is_empty())
         .map(|s| if s == "hide" { "hidden" } else { s }.to_string());
 
+    let reply_length = root
+        .get("reply_length")
+        .or_else(|| {
+            root.get("extensions")
+                .and_then(|e| e.get("tieba_prime"))
+                .and_then(|t| t.get("reply_length"))
+        })
+        .and_then(|v| serde_json::from_value::<AssistantReplyLength>(v.clone()).ok());
+
     // 兼容直接导入贴吧 Prime 原生 RpPreset JSON（含 steps 而无 SillyTavern prompts）
     if root.get("steps").and_then(Value::as_array).is_some()
         && root.get("prompts").is_none()
@@ -1079,6 +1097,7 @@ pub fn import_sillytavern_preset_json(
         if native.thinking_display.as_deref() == Some("hide") {
             native.thinking_display = Some("hidden".to_string());
         }
+        native.sampling.max_context = native.sampling.max_context.filter(|v| *v > 0);
         native.updated_at = Utc::now().timestamp();
         return Ok(ImportedPresetBundle {
             preset: native,
@@ -1248,6 +1267,12 @@ pub fn import_sillytavern_preset_json(
             .or_else(|| root.get("max_tokens"))
             .and_then(Value::as_u64)
             .map(|x| x as u32),
+        max_context: ["openai_max_context", "max_context"].iter().find_map(|key| {
+            root.get(*key)
+                .and_then(Value::as_u64)
+                .and_then(|x| u32::try_from(x).ok())
+                .filter(|x| *x > 0)
+        }),
         stop: val_str_vec(&root, &["stop", "stopping_strings"]),
     };
 
@@ -1265,6 +1290,7 @@ pub fn import_sillytavern_preset_json(
             cleaner_ids,
             permissions: None,
             thinking_display,
+            reply_length,
             updated_at: Utc::now().timestamp(),
         },
         cleaners,
@@ -2289,6 +2315,13 @@ pub fn export_sillytavern_preset_json(
     if let Some(v) = preset.sampling.max_tokens {
         obj["openai_max_tokens"] = json!(v);
     }
+    if let Some(v) = preset.sampling.max_context {
+        obj["openai_max_context"] = json!(v);
+    }
+    if let Some(v) = preset.reply_length {
+        obj["reply_length"] = json!(v);
+        obj["extensions"]["tieba_prime"]["reply_length"] = json!(v);
+    }
     if !preset.sampling.stop.is_empty() {
         obj["stop"] = json!(preset.sampling.stop);
     }
@@ -2833,5 +2866,37 @@ mod tests {
                 (&b.content, &b.primary_keywords, b.role, b.depth, b.position)
             );
         }
+    }
+
+    #[test]
+    fn preset_max_context_and_reply_length_roundtrip() {
+        let raw = r#"{"name":"长上下文","openai_max_context":65536,"openai_max_tokens":900,
+            "reply_length":"detailed",
+            "prompts":[{"identifier":"main","name":"主","role":"system","content":"x"}]}"#;
+        let imported = import_sillytavern_preset_json(raw, "f").unwrap();
+        assert_eq!(imported.preset.sampling.max_context, Some(65_536));
+        assert_eq!(imported.preset.sampling.max_tokens, Some(900));
+        assert_eq!(
+            imported.preset.reply_length,
+            Some(AssistantReplyLength::Detailed)
+        );
+
+        let exported = export_sillytavern_preset_json(&imported.preset, &[]).unwrap();
+        let value: Value = serde_json::from_str(&exported).unwrap();
+        assert_eq!(value["openai_max_context"], 65_536);
+        assert_eq!(value["reply_length"], "detailed");
+        let again = import_sillytavern_preset_json(&exported, "f").unwrap().preset;
+        assert_eq!(again.sampling.max_context, Some(65_536));
+        assert_eq!(again.reply_length, Some(AssistantReplyLength::Detailed));
+
+        // `max_context` 为备用键；非正整数与未知篇幅值忽略
+        let fallback = import_sillytavern_preset_json(
+            r#"{"openai_max_context":0,"max_context":4096,"reply_length":"huge","prompts":[]}"#,
+            "f",
+        )
+        .unwrap()
+        .preset;
+        assert_eq!(fallback.sampling.max_context, Some(4096));
+        assert_eq!(fallback.reply_length, None);
     }
 }

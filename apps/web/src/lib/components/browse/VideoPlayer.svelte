@@ -992,7 +992,7 @@
         <!-- Center buffering spinner -->
         {#if buffering && !activeHud && !ended}
           <div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <LoaderCircle size={32} class="animate-spin text-white/90 drop-shadow" />
+            <LoaderCircle size={32} class="animate-spin text-white/90 drop-shadow-sm" />
           </div>
         {/if}
 
@@ -1146,7 +1146,7 @@
           >
             {#if barScrubbing && effectiveDuration > 0}
               <div
-                class="pointer-events-none absolute -top-6 -translate-x-1/2 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums shadow"
+                class="pointer-events-none absolute -top-6 -translate-x-1/2 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums shadow-sm"
                 style:left="{(barScrubRatio * 100).toFixed(2)}%"
               >
                 {formatMediaTime(barScrubTime)}
@@ -1163,7 +1163,7 @@
               ></div>
             </div>
             <span
-              class="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white shadow ring-2 ring-accent/60 transition-transform {barScrubbing ? 'scale-125' : 'scale-100 group-hover:scale-110'}"
+              class="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white shadow-sm ring-2 ring-accent/60 transition-transform {barScrubbing ? 'scale-125' : 'scale-100 group-hover:scale-110'}"
               style:left="{(playedRatio * 100).toFixed(2)}%"
               aria-hidden="true"
             ></span>

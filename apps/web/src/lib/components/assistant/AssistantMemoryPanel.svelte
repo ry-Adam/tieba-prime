@@ -55,7 +55,7 @@
             disabled={assistant.memorySettingsBusy}
             onclick={() => void assistant.updateMemorySettings({ memory_enabled: !memoryEnabled })}
           >
-            <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform {memoryEnabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
+            <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {memoryEnabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
           </button>
         </label>
         <label class="flex cursor-pointer items-center justify-between gap-3 text-xs">
@@ -69,7 +69,7 @@
             disabled={assistant.memorySettingsBusy}
             onclick={() => void assistant.updateMemorySettings({ cross_chat_recall_enabled: !recallEnabled })}
           >
-            <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform {recallEnabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
+            <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {recallEnabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
           </button>
         </label>
       {:else}
@@ -188,7 +188,7 @@
           {const busy = $derived(assistant.isMemoryBusy(mem.id))}
           <li class="rounded-xl border border-line bg-raised px-3 py-2.5 {mem.enabled ? '' : 'opacity-60'}">
             <div class="flex items-start gap-2">
-              <span class="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text">
+              <span class="mt-0.5 shrink-0 rounded-sm bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text">
                 {MEMORY_CATEGORY_LABELS[mem.category] ?? mem.category}
               </span>
               <p class="min-w-0 flex-1 text-xs leading-relaxed text-ink">{mem.content}</p>
@@ -198,7 +198,7 @@
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
-                  class="rounded px-1.5 py-0.5 text-[11px] hover:bg-sunken disabled:opacity-40 max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5 {mem.enabled ? 'text-accent-text' : 'text-ink-3'}"
+                  class="rounded-sm px-1.5 py-0.5 text-[11px] hover:bg-sunken disabled:opacity-40 max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5 {mem.enabled ? 'text-accent-text' : 'text-ink-3'}"
                   disabled={busy}
                   onclick={() => void assistant.toggleMemory(mem.id, !mem.enabled)}
                 >
@@ -207,7 +207,7 @@
                 {#if isConfirmingDel}
                   <button
                     type="button"
-                    class="rounded bg-danger px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-40 max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5"
+                    class="rounded-sm bg-danger px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-40 max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5"
                     disabled={busy}
                     onclick={async () => {
                       await assistant.removeMemory(mem.id);
@@ -216,7 +216,7 @@
                   >删除</button>
                   <button
                     type="button"
-                    class="rounded px-1.5 py-0.5 text-[11px] text-ink-3 hover:bg-sunken max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5"
+                    class="rounded-sm px-1.5 py-0.5 text-[11px] text-ink-3 hover:bg-sunken max-md:min-h-9 max-md:px-2.5 pointer-coarse:min-h-9 pointer-coarse:px-2.5"
                     onclick={() => (confirmingDeleteMemoryId = null)}
                   >取消</button>
                 {:else}

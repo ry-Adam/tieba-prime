@@ -11,11 +11,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Base64
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -84,6 +86,16 @@ class PatrolSummaryArgs {
     var summary: String = ""
 }
 
+@InvokeArg
+class StopAudioRecordingArgs {
+    var cancel: Boolean = false
+}
+
+@InvokeArg
+class RecognizeSpeechArgs {
+    var language: String? = "zh-CN"
+}
+
 /**
  * Tauri 2 Android 原生桥接插件
  *
@@ -91,7 +103,8 @@ class PatrolSummaryArgs {
  */
 @TauriPlugin(
     permissions = [
-        Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")
+        Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+        Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")
     ]
 )
 class TiebaPrimeBridgePlugin(private val activity: Activity) : Plugin(activity) {
@@ -115,6 +128,7 @@ class TiebaPrimeBridgePlugin(private val activity: Activity) : Plugin(activity) 
         const val MAX_DEEP_LINK_LENGTH = 4096
         private const val MAX_ACTION_VIEW_URI_LENGTH = 8192
         private const val MAX_PENDING_DEEP_LINKS = 16
+        private const val MAX_RECORDING_AUDIO_BYTES = 15L * 1024L * 1024L
         private val ALLOWED_VIEW_SCHEMES = setOf(
             "http",
             "https",
@@ -323,6 +337,11 @@ class TiebaPrimeBridgePlugin(private val activity: Activity) : Plugin(activity) 
             }
     }
 
+    private val audioLock = Any()
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var recordingStartedAtMs: Long = 0L
+
     init {
         activePluginRef = WeakReference(this)
     }
@@ -333,6 +352,7 @@ class TiebaPrimeBridgePlugin(private val activity: Activity) : Plugin(activity) 
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
+        cleanupActiveRecorder(deleteFile = true)
         if (activePluginRef?.get() === this) {
             activePluginRef = null
         }
@@ -879,6 +899,263 @@ class TiebaPrimeBridgePlugin(private val activity: Activity) : Plugin(activity) 
             isDaemon = true
             start()
         }
+    }
+
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun cleanupActiveRecorder(deleteFile: Boolean) {
+        val recorder: MediaRecorder?
+        val file: File?
+        synchronized(audioLock) {
+            recorder = mediaRecorder
+            file = recordingFile
+            mediaRecorder = null
+            recordingFile = null
+            recordingStartedAtMs = 0L
+        }
+        if (recorder != null) {
+            runCatching { recorder.stop() }
+            runCatching { recorder.reset() }
+            runCatching { recorder.release() }
+        }
+        if (deleteFile && file != null) {
+            runCatching { file.delete() }
+        }
+    }
+
+    private fun beginAudioRecording(invoke: Invoke) {
+        cleanupActiveRecorder(deleteFile = true)
+        var createdFile: File? = null
+        var createdRecorder: MediaRecorder? = null
+        try {
+            val outFile = File.createTempFile("voice_input_", ".m4a", activity.cacheDir)
+            createdFile = outFile
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(activity)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            createdRecorder = recorder
+            recorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16_000)
+                setAudioEncodingBitRate(32_000)
+                setAudioChannels(1)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
+            }
+            synchronized(audioLock) {
+                mediaRecorder = recorder
+                recordingFile = outFile
+                recordingStartedAtMs = System.currentTimeMillis()
+            }
+            invoke.resolve(JSObject().apply { put("ok", true) })
+        } catch (err: Exception) {
+            if (createdRecorder != null) {
+                runCatching { createdRecorder.reset() }
+                runCatching { createdRecorder.release() }
+            }
+            if (createdFile != null) {
+                runCatching { createdFile.delete() }
+            }
+            val detail = err.message?.takeIf { it.isNotBlank() } ?: "请确认麦克风未被其他应用占用"
+            invoke.reject("启动录音失败：$detail")
+        }
+    }
+
+    @Command
+    fun startAudioRecording(invoke: Invoke) {
+        if (!hasRecordAudioPermission()) {
+            requestPermissionForAlias("microphone", invoke, "onMicrophonePermissionForRecord")
+            return
+        }
+        beginAudioRecording(invoke)
+    }
+
+    @PermissionCallback
+    fun onMicrophonePermissionForRecord(invoke: Invoke) {
+        if (!hasRecordAudioPermission()) {
+            invoke.reject("未授予麦克风录音权限，请在系统设置中允许后重试")
+            return
+        }
+        beginAudioRecording(invoke)
+    }
+
+    @Command
+    fun stopAudioRecording(invoke: Invoke) {
+        val args = runCatching { invoke.parseArgs(StopAudioRecordingArgs::class.java) }
+            .getOrNull() ?: StopAudioRecordingArgs()
+
+        val recorder: MediaRecorder?
+        val file: File?
+        val startedAtMs: Long
+        synchronized(audioLock) {
+            recorder = mediaRecorder
+            file = recordingFile
+            startedAtMs = recordingStartedAtMs
+            mediaRecorder = null
+            recordingFile = null
+            recordingStartedAtMs = 0L
+        }
+
+        if (recorder == null && file == null) {
+            if (args.cancel) {
+                invoke.resolve(JSObject().apply {
+                    put("ok", true)
+                    put("audioBase64", "")
+                    put("mimeType", "audio/mp4")
+                    put("filename", "voice.m4a")
+                    put("durationMs", 0L)
+                })
+            } else {
+                invoke.reject("当前没有正在进行的录音")
+            }
+            return
+        }
+
+        var stopSucceeded = false
+        if (recorder != null) {
+            try {
+                recorder.stop()
+                stopSucceeded = true
+            } catch (_: RuntimeException) {
+                stopSucceeded = false
+            } finally {
+                runCatching { recorder.reset() }
+                runCatching { recorder.release() }
+            }
+        }
+
+        if (args.cancel) {
+            if (file != null) {
+                runCatching { file.delete() }
+            }
+            invoke.resolve(JSObject().apply {
+                put("ok", true)
+                put("audioBase64", "")
+                put("mimeType", "audio/mp4")
+                put("filename", "voice.m4a")
+                put("durationMs", 0L)
+            })
+            return
+        }
+
+        val durationMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        if (!stopSucceeded || file == null || !file.exists() || file.length() == 0L) {
+            if (file != null) {
+                runCatching { file.delete() }
+            }
+            invoke.reject("录音时间过短或未采集到有效音频，请重试")
+            return
+        }
+
+        try {
+            if (file.length() > MAX_RECORDING_AUDIO_BYTES) {
+                invoke.reject("录音文件超过 15MB 上限，请缩短录音时长后重试")
+                return
+            }
+            val bytes = file.readBytes()
+            if (bytes.isEmpty()) {
+                invoke.reject("录音内容为空，请重试")
+                return
+            }
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            invoke.resolve(JSObject().apply {
+                put("ok", true)
+                put("audioBase64", b64)
+                put("mimeType", "audio/mp4")
+                put("filename", "voice.m4a")
+                put("durationMs", durationMs)
+            })
+        } catch (err: Exception) {
+            val detail = err.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+            invoke.reject("读取录音数据失败：$detail")
+        } finally {
+            runCatching { file.delete() }
+        }
+    }
+
+    private fun launchSpeechRecognizer(invoke: Invoke) {
+        val args = runCatching { invoke.parseArgs(RecognizeSpeechArgs::class.java) }
+            .getOrNull() ?: RecognizeSpeechArgs()
+        val language = args.language?.trim()?.takeIf { it.isNotEmpty() } ?: "zh-CN"
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "请开始说话")
+        }
+        try {
+            startActivityForResult(invoke, intent, "onSpeechRecognitionResult")
+        } catch (_: ActivityNotFoundException) {
+            invoke.resolve(JSObject().apply {
+                put("ok", false)
+                put("text", "")
+                put("cancelled", false)
+                put("error", "当前手机未安装可用的系统语音识别服务，请改用云端转写模式")
+            })
+        } catch (err: Exception) {
+            val detail = err.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+            invoke.resolve(JSObject().apply {
+                put("ok", false)
+                put("text", "")
+                put("cancelled", false)
+                put("error", "无法启动系统语音识别：$detail")
+            })
+        }
+    }
+
+    @Command
+    fun recognizeSpeechNative(invoke: Invoke) {
+        if (!hasRecordAudioPermission()) {
+            requestPermissionForAlias("microphone", invoke, "onMicrophonePermissionForSpeech")
+            return
+        }
+        launchSpeechRecognizer(invoke)
+    }
+
+    @PermissionCallback
+    fun onMicrophonePermissionForSpeech(invoke: Invoke) {
+        if (!hasRecordAudioPermission()) {
+            invoke.resolve(JSObject().apply {
+                put("ok", false)
+                put("text", "")
+                put("cancelled", false)
+                put("error", "未授予麦克风权限，请在系统设置中允许后重试")
+            })
+            return
+        }
+        launchSpeechRecognizer(invoke)
+    }
+
+    @ActivityCallback
+    fun onSpeechRecognitionResult(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            invoke.resolve(JSObject().apply {
+                put("ok", false)
+                put("text", "")
+                put("cancelled", true)
+            })
+            return
+        }
+        val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        val text = matches?.firstOrNull()?.trim().orEmpty()
+        invoke.resolve(JSObject().apply {
+            put("ok", true)
+            put("text", text)
+            put("cancelled", false)
+        })
     }
 
     private fun sanitizeExportFilename(raw: String, mime: String): String {

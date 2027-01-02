@@ -172,7 +172,7 @@ impl SecretCipher {
         let combined = BASE64
             .decode(encoded.trim())
             .context("凭据编码格式无效")?;
-        if combined.len() <= NONCE_LEN {
+        if combined.len() < NONCE_LEN + 16 {
             return Err(anyhow!("密文长度异常"));
         }
         let (nonce_bytes, ciphertext) = combined.split_at(NONCE_LEN);

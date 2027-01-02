@@ -122,6 +122,9 @@ fn w77b_rp_builder_presets_and_tool_gating() {
         current_turn: 1,
         lore_timers: &Default::default(),
         lore_rerank: None,
+        effective_max_tokens: 4096,
+        max_context_override: None,
+        reserved_input_tokens: 0,
     });
     assert!(out.rp_builder_enabled);
     assert!(out.preview.rp_builder_enabled);
@@ -1158,6 +1161,9 @@ fn check_real_preset(path: &std::path::Path) -> (usize, usize, bool, (usize, usi
         current_turn: 1,
         lore_timers: &Default::default(),
         lore_rerank: None,
+        effective_max_tokens: 4096,
+        max_context_override: None,
+        reserved_input_tokens: 0,
     });
     assert!(out.messages.iter().any(|m| m.content.contains("你好")), "{name}");
     for literal in [

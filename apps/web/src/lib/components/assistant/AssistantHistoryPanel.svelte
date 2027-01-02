@@ -28,6 +28,7 @@
   function groupSessionsByBucket(
     list: AssistantSessionSummary[],
   ): Array<{ label: string; items: AssistantSessionSummary[] }> {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local temporary Date inside pure bucketing helper
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const todayMs = startOfToday.getTime();
@@ -168,7 +169,7 @@
                           {item.title || '新对话'}
                         </span>
                         {#if isActive}
-                          <span class="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text">当前</span>
+                          <span class="shrink-0 rounded-sm bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text">当前</span>
                         {/if}
                       </div>
                       {#if item.preview}

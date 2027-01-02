@@ -166,7 +166,7 @@
         {shownName}
       {:else if loading}
         <span
-          class="inline-block h-5 w-28 animate-pulse rounded bg-sunken align-middle"
+          class="inline-block h-5 w-28 animate-pulse rounded-sm bg-sunken align-middle"
           aria-label="正在加载用户昵称"
           data-testid="profile-name-skeleton"
         ></span>
@@ -250,7 +250,7 @@
       {/each}
     </div>
   {:else if loading}
-    <div class="skeleton mt-3 h-5 w-52 rounded" aria-hidden="true"></div>
+    <div class="skeleton mt-3 h-5 w-52 rounded-sm" aria-hidden="true"></div>
   {/if}
 </section>
 

@@ -20,10 +20,11 @@ jobs:
     name: Rust 覆盖率（cargo-llvm-cov）
     runs-on: ubuntu-latest
     env:
-      # Initial conservative smoke floor (cargo-llvm-cov is not installed on the authoring host).
-      # Recalibrate RUST_MIN_* to the first measured CI baseline minus ~3-5 pts.
-      RUST_MIN_LINES: "1.0"
-      RUST_MIN_FUNCS: "1.0"
+      # Conservative non-regression floor calibrated for ~750 Rust tests and 13 offline integration suites.
+      # Recalibrate RUST_MIN_* to the first measured cargo-llvm-cov CI baseline minus ~3% (leaving headroom).
+      # Branch floor stays 0.0 because stable Rust llvm-cov may emit branches.count == 0.
+      RUST_MIN_LINES: "35.0"
+      RUST_MIN_FUNCS: "30.0"
       RUST_MIN_BRANCHES: "0.0"
     steps:
       - name: Checkout repository
@@ -42,9 +43,8 @@ jobs:
         with:
           key: rust-coverage-workspace
 
-      - name: Run Rust workspace coverage (informational)
-        continue-on-error: true
-        run: bash scripts/ci-coverage.sh --rust --out-dir coverage-out
+      - name: Run Rust workspace coverage and enforce thresholds
+        run: bash scripts/ci-coverage.sh --rust --out-dir coverage-out --enforce-thresholds
 
       - name: Upload Rust coverage artifacts
         if: always()
@@ -171,8 +171,8 @@ jobs:
 
       - name: Aggregate coverage summary table
         env:
-          RUST_MIN_LINES: "1.0"
-          RUST_MIN_FUNCS: "1.0"
+          RUST_MIN_LINES: "35.0"
+          RUST_MIN_FUNCS: "30.0"
           RUST_MIN_BRANCHES: "0.0"
         run: bash scripts/ci-coverage.sh --summary-only --out-dir coverage-out --enforce-thresholds
 
@@ -185,7 +185,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Verify non-informational coverage jobs succeeded
+      - name: Verify all coverage jobs succeeded
         if: always()
         env:
           NEEDS_JSON: ${{ toJson(needs) }}
@@ -193,7 +193,7 @@ jobs:
           python3 - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["NEEDS_JSON"])
-          informational = {"rust-coverage"}
+          informational = set()
           bad = {
               name: info.get("result")
               for name, info in needs.items()

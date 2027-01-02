@@ -61,6 +61,32 @@ pub struct SaveFileResult {
     pub filename: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartAudioRecordingResult {
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StopAudioRecordingResult {
+    pub ok: bool,
+    pub audio_base64: String,
+    pub mime_type: String,
+    pub filename: String,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeSpeechRecognitionResult {
+    pub ok: bool,
+    pub text: String,
+    pub cancelled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 static EMBEDDED_CORE: OnceLock<Arc<MobileBridgeState>> = OnceLock::new();
 static EMBEDDED_CORE_INIT: Mutex<()> = Mutex::new(());
 
@@ -596,6 +622,85 @@ mod tauri_shell {
         }
     }
 
+    #[tauri::command]
+    pub async fn start_audio_recording(
+        app: AppHandle,
+    ) -> Result<StartAudioRecordingResult, String> {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(plugin) = app.try_state::<TiebaBridgePluginHandle<tauri::Wry>>() {
+                let res: StartAudioRecordingResult = plugin
+                    .0
+                    .run_mobile_plugin("startAudioRecording", serde_json::json!({}))
+                    .map_err(|err| format!("启动原生录音失败：{err}"))?;
+                return Ok(res);
+            }
+            return Err("Android 原生桥接插件尚未就绪".to_string());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = app;
+            Err("仅 Android 端支持原生录音".to_string())
+        }
+    }
+
+    #[tauri::command]
+    pub async fn stop_audio_recording(
+        app: AppHandle,
+        cancel: Option<bool>,
+    ) -> Result<StopAudioRecordingResult, String> {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(plugin) = app.try_state::<TiebaBridgePluginHandle<tauri::Wry>>() {
+                let res: StopAudioRecordingResult = plugin
+                    .0
+                    .run_mobile_plugin(
+                        "stopAudioRecording",
+                        serde_json::json!({ "cancel": cancel.unwrap_or(false) }),
+                    )
+                    .map_err(|err| format!("停止原生录音失败：{err}"))?;
+                return Ok(res);
+            }
+            return Err("Android 原生桥接插件尚未就绪".to_string());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (app, cancel);
+            Err("仅 Android 端支持原生录音".to_string())
+        }
+    }
+
+    #[tauri::command]
+    pub async fn recognize_speech_native(
+        app: AppHandle,
+        language: Option<String>,
+    ) -> Result<NativeSpeechRecognitionResult, String> {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(plugin) = app.try_state::<TiebaBridgePluginHandle<tauri::Wry>>() {
+                let lang = language
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("zh-CN");
+                let res: NativeSpeechRecognitionResult = plugin
+                    .0
+                    .run_mobile_plugin(
+                        "recognizeSpeechNative",
+                        serde_json::json!({ "language": lang }),
+                    )
+                    .map_err(|err| format!("启动系统语音识别失败：{err}"))?;
+                return Ok(res);
+            }
+            return Err("Android 原生桥接插件尚未就绪".to_string());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (app, language);
+            Err("仅 Android 端支持原生语音识别".to_string())
+        }
+    }
+
     pub fn run() {
         tauri::Builder::default()
             .plugin(build_bridge_plugin())
@@ -638,6 +743,9 @@ mod tauri_shell {
                 open_auto_start_settings,
                 open_app_details_settings,
                 open_app_links_settings,
+                start_audio_recording,
+                stop_audio_recording,
+                recognize_speech_native,
             ])
             .run(tauri::generate_context!())
             .expect("启动贴吧 Prime 移动端壳失败");

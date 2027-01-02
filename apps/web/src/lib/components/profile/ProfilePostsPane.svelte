@@ -99,11 +99,11 @@
     {#each [0, 1, 2, 3] as i (i)}
       <div class="space-y-2.5 px-4 py-3.5">
         <div class="flex items-center gap-2">
-          <span class="skeleton h-4 w-16 rounded"></span>
-          <span class="skeleton h-3 w-20 rounded"></span>
+          <span class="skeleton h-4 w-16 rounded-sm"></span>
+          <span class="skeleton h-3 w-20 rounded-sm"></span>
         </div>
-        <span class="skeleton block h-4 rounded {i % 2 === 0 ? 'w-4/5' : 'w-3/4'}"></span>
-        <span class="skeleton block h-3.5 w-full rounded"></span>
+        <span class="skeleton block h-4 rounded-sm {i % 2 === 0 ? 'w-4/5' : 'w-3/4'}"></span>
+        <span class="skeleton block h-3.5 w-full rounded-sm"></span>
       </div>
     {/each}
   </div>

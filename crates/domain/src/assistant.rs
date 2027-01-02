@@ -326,6 +326,45 @@ pub enum AssistantReplyLength {
     Detailed,
 }
 
+/// 助手语音输入模式
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AssistantVoiceInputMode {
+    /// 自动选择（默认）
+    #[default]
+    Auto,
+    /// 云端语音转写（`POST /api/assistant/transcribe`）
+    Cloud,
+    /// 系统原生语音识别
+    Native,
+}
+
+/// 云端语音转写请求（对应 `POST /api/assistant/transcribe`）
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TranscribeAudioRequest {
+    pub audio_base64: String,
+    pub mime_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// 云端语音转写响应
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TranscribeAudioResponse {
+    pub text: String,
+    pub provider_id: String,
+    pub model: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AssistantConfig {
@@ -345,6 +384,18 @@ pub struct AssistantConfig {
     /// 会话未显式选择角色时使用的角色卡
     #[serde(default = "default_assistant_character_id")]
     pub default_character_id: String,
+    /// 语音输入模式（默认 `Auto`）
+    #[serde(default)]
+    pub voice_input_mode: AssistantVoiceInputMode,
+    /// 语音转写完成后是否自动发送
+    #[serde(default)]
+    pub voice_auto_send: bool,
+    /// 云端语音转写指定服务商 ID
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stt_provider_id: Option<String>,
+    /// 云端语音转写指定模型名
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stt_model: Option<String>,
 }
 
 impl Default for AssistantConfig {
@@ -366,6 +417,10 @@ impl Default for AssistantConfig {
             thinking_display_policy: None,
             reply_length: AssistantReplyLength::default(),
             default_character_id: default_assistant_character_id(),
+            voice_input_mode: AssistantVoiceInputMode::default(),
+            voice_auto_send: false,
+            stt_provider_id: None,
+            stt_model: None,
         }
     }
 }

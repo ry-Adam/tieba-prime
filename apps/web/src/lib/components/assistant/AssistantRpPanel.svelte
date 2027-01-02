@@ -28,7 +28,7 @@
   import { assistant } from '$lib/stores/assistant.svelte';
   import { data } from '$lib/stores/data.svelte';
   import { ui } from '$lib/stores/ui.svelte';
-  import type { JsonValue } from '$lib/types';
+  import type { AssistantReplyLength, JsonValue } from '$lib/types';
   import { resolveThinkingDisplay } from '$lib/utils/assistant-thinking';
   import { uniqueKey } from '$lib/utils/dedupe';
   import { newId, splitList } from '$lib/utils/format';
@@ -431,6 +431,8 @@
     if (!presetDraft) return false;
     const saved = await assistantRp.savePreset(presetDraft, silent);
     if (!saved) return false;
+    // 上下文长度、篇幅等改动会影响组装结果，丢弃旧预览以便重新生成
+    assistantRp.invalidatePreview();
     if (selectedPresetId === saved.id) {
       presetDraft = clonePreset(saved);
     }
@@ -492,7 +494,12 @@
       cur[key] = null;
     } else {
       const num = Number(trimmed);
-      if (Number.isFinite(num)) cur[key] = num;
+      if (key === 'max_context' || key === 'max_tokens') {
+        // 后端按无符号整数解析，只接受正整数
+        cur[key] = Number.isFinite(num) && num >= 1 ? Math.floor(num) : null;
+      } else if (Number.isFinite(num)) {
+        cur[key] = num;
+      }
     }
     presetDraft.sampler = cur;
   }
@@ -579,8 +586,9 @@
   const previewBudget = $derived.by(() => {
     const preview = assistantRp.preview;
     if (!preview) return null;
-    if (preview.max_context && preview.max_context > 0) {
-      return { label: '上下文预算', total: preview.total_estimated_tokens, limit: preview.max_context };
+    const maxContext = Number(preview.max_context);
+    if (Number.isFinite(maxContext) && maxContext > 0) {
+      return { label: '上下文预算', total: Math.max(0, Number(preview.total_estimated_tokens) || 0), limit: maxContext };
     }
     const packIds = new Set([...(assistantRp.activeCharacter?.bound_lore_pack_ids ?? []), ...assistantRp.sessionState.mounted_lore_pack_ids]);
     const limits = assistantRp.lorePacks.filter((pack) => packIds.has(pack.id) && pack.token_budget).map((pack) => pack.token_budget!);
@@ -605,14 +613,25 @@
     { id: 'preview', label: '预览' },
   ];
 
+  const REPLY_LENGTH_LABELS: Record<AssistantReplyLength, string> = {
+    short: '短聊',
+    balanced: '适中',
+    detailed: '详聊',
+  };
+  const replyLengthOptions = $derived([
+    { value: '', label: `跟随全局（当前：${REPLY_LENGTH_LABELS[data.assistant.value?.reply_length ?? 'short']}）` },
+    ...Object.entries(REPLY_LENGTH_LABELS).map(([value, label]) => ({ value, label })),
+  ]);
+
   const SAMPLER_FIELDS: Array<{ key: keyof RpSamplerSettings; label: string; step: string; placeholder: string }> = [
+    { key: 'max_context', label: '上下文长度', step: '1024', placeholder: '默认' },
+    { key: 'max_tokens', label: '最大回复', step: '64', placeholder: '默认' },
     { key: 'temperature', label: 'Temperature', step: '0.05', placeholder: '默认' },
     { key: 'top_p', label: 'Top P', step: '0.05', placeholder: '默认' },
     { key: 'top_k', label: 'Top K', step: '1', placeholder: '默认' },
     { key: 'min_p', label: 'Min P', step: '0.01', placeholder: '默认' },
     { key: 'presence_penalty', label: 'Presence Penalty', step: '0.05', placeholder: '默认' },
     { key: 'frequency_penalty', label: 'Frequency Penalty', step: '0.05', placeholder: '默认' },
-    { key: 'max_tokens', label: 'Max Tokens', step: '64', placeholder: '默认' },
   ];
 </script>
 
@@ -910,7 +929,7 @@
                   >
                     <span class="truncate font-medium {active ? 'text-accent-text' : 'text-ink'}">{p.name}</span>
                     {#if active}
-                      <span class="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-text">使用中</span>
+                      <span class="shrink-0 rounded-sm bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-text">使用中</span>
                     {/if}
                     {#if p.description}
                       <span class="min-w-0 flex-1 truncate text-[11px] text-ink-3">{p.description}</span>
@@ -1040,22 +1059,43 @@
                   </span>
                 </div>
               </div>
-              <Field label="思考过程显示">
-                <Select
-                  class="w-full px-2.5 py-2 text-sm sm:max-w-xs"
-                  title="思考过程显示"
-                  value={resolveThinkingDisplay(null, presetDraft)}
-                  options={[
-                    { value: 'hidden', label: '隐藏（RP 推荐）' },
-                    { value: 'collapsed', label: '折叠' },
-                    { value: 'expanded', label: '流式展开' },
-                  ]}
-                  disabled={assistantRp.busy}
-                  onchange={(v) => {
-                    if (presetDraft) presetDraft.thinking_display = String(v);
-                  }}
-                />
-              </Field>
+              <div class="@container">
+                <div class="grid gap-3 @[420px]:grid-cols-2">
+                  <Field label="思考过程显示">
+                    <Select
+                      class="w-full px-2.5 py-2 text-sm"
+                      title="思考过程显示"
+                      value={resolveThinkingDisplay(null, presetDraft)}
+                      options={[
+                        { value: 'hidden', label: '隐藏（RP 推荐）' },
+                        { value: 'collapsed', label: '折叠' },
+                        { value: 'expanded', label: '流式展开' },
+                      ]}
+                      disabled={assistantRp.busy}
+                      onchange={(v) => {
+                        if (!presetDraft) return;
+                        presetDraft.thinking_display = String(v);
+                        void savePresetDraft(true);
+                      }}
+                    />
+                  </Field>
+                  <Field label="回复篇幅">
+                    <Select
+                      class="w-full px-2.5 py-2 text-sm"
+                      title="回复篇幅"
+                      testId="preset-reply-length"
+                      value={presetDraft.reply_length ?? ''}
+                      options={replyLengthOptions}
+                      disabled={assistantRp.busy}
+                      onchange={(v) => {
+                        if (!presetDraft) return;
+                        presetDraft.reply_length = (v || null) as AssistantReplyLength | null;
+                        void savePresetDraft(true);
+                      }}
+                    />
+                  </Field>
+                </div>
+              </div>
               <PromptStepList bind:steps={presetDraft.steps} disabled={assistantRp.busy} onchange={() => void savePresetDraft(true)} />
               <details class="group rounded-xl border border-line bg-surface">
                 {@render cardHeading('作者附注', presetDraft.author_note?.enabled ? '已启用' : '关闭')}
@@ -1109,7 +1149,7 @@
               <span class="mr-auto">预设权限表</span>
               <span class="flex items-center gap-1.5 text-[11px] font-normal text-ink-3">
                 {#if globalPermissions?.read_only_lock}
-                  <span class="rounded bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-text">只读锁定</span>
+                  <span class="rounded-sm bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-text">只读锁定</span>
                 {/if}
                 <span>{presetPermOverrideCount > 0 ? `已覆盖 ${presetPermOverrideCount} 项` : '跟随全局'}</span>
               </span>
@@ -1284,7 +1324,7 @@
                   <span>{badge.dot}</span>
                   <span class="min-w-0 truncate font-medium">{item.title}</span>
                   {#if badge.dot === '🟣' || badge.dot === '📌' || badge.detail}
-                    <span class="max-w-40 shrink-0 truncate rounded px-1 text-[10px] tabular-nums {badge.dot === '🟣' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
+                    <span class="max-w-40 shrink-0 truncate rounded-sm px-1 text-[10px] tabular-nums {badge.dot === '🟣' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
                       {badge.label}{badge.detail ? ` ${badge.detail}` : ''}
                     </span>
                   {/if}

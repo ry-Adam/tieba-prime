@@ -266,6 +266,7 @@ class Workspace {
     const keepIds = new Set<string>(['home', this.left, ...(this.right ? [this.right] : [])]);
     let capped = persistable;
     if (persistable.length > MAX_PERSIST_TABS) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local eviction Set inside persist()
       const evicted = new Set<string>();
       const excess = persistable.length - MAX_PERSIST_TABS;
       for (const t of persistable) {

@@ -424,7 +424,9 @@ impl RealTiebaClient {
             if need_retry_after_sync {
                 continue;
             }
-            let res = res.expect("非重试分支必有响应");
+            let Some(res) = res else {
+                return Err(TiebaError::Invalid("请求未返回有效响应，请重试"));
+            };
             let content_type = res
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)

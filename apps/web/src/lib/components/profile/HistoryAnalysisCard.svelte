@@ -166,6 +166,7 @@
   });
 
   const scopeOptions = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe Map inside $derived.by
     const map = new Map<number, string>();
     map.set(0, '通用分析');
     for (const f of data.managed) map.set(f.fid, forumTitle(f.fname));
@@ -218,7 +219,7 @@
 
   {#if quickLoading && !activeResult}
     <div class="space-y-2 py-2" aria-busy="true">
-      <div class="h-3.5 w-28 animate-pulse rounded bg-sunken"></div>
+      <div class="h-3.5 w-28 animate-pulse rounded-sm bg-sunken"></div>
       <div class="h-12 w-full animate-pulse rounded-lg bg-sunken"></div>
     </div>
   {:else if quickError && !activeResult}

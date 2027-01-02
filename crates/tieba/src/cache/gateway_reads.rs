@@ -825,7 +825,8 @@ impl<G: TiebaGateway + ?Sized + 'static> CachedTiebaGateway<G> {
 
     pub(super) async fn get_forum_list_for_sign_impl(&self, bduss: &str) -> Result<SignForumListSnapshot> {
         let auth = auth_fingerprint(bduss, None);
-        let key = format!("sign_forum_list:{auth}");
+        let cst_day = beijing_cst_date_key();
+        let key = format!("sign_forum_list:{auth}:{cst_day}");
         let val = self
             .get_or_fetch(
                 key,

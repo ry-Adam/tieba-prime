@@ -340,7 +340,7 @@
           <div class="flex flex-wrap items-center gap-1">
             <span class="truncate text-xs font-medium text-ink">{entry.title}</span>
             <Badge tone={entry.always_active ? 'info' : 'success'}>{entry.always_active ? '常驻' : '触发'}</Badge>
-            <span class="shrink-0 rounded bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-ink-2">{posLabel}</span>
+            <span class="shrink-0 rounded-sm bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-ink-2">{posLabel}</span>
             <Badge tone={entry.scope === 'forum' ? 'info' : 'neutral'}>{entry.scope === 'forum' ? '本吧' : '全局'}</Badge>
             <Badge>{loreCategoryText(entry.category)}</Badge>
             {#if entry.shared_with_assistant}<Badge tone="info">助手可用</Badge>{/if}
@@ -350,7 +350,7 @@
           {#if !entry.always_active && entry.primary_keywords.length > 0}
             <div class="mt-0.5 flex flex-wrap items-center gap-1">
               {#each entry.primary_keywords.slice(0, 6) as kw, ki (uniqueKey(kw, ki))}
-                <span class="rounded bg-sunken px-1 py-0.25 text-[10px] text-ink-3">{kw}</span>
+                <span class="rounded-sm bg-sunken px-1 py-0.25 text-[10px] text-ink-3">{kw}</span>
               {/each}
               {#if entry.primary_keywords.length > 6}
                 <span class="text-[10px] text-ink-3">+{entry.primary_keywords.length - 6}</span>

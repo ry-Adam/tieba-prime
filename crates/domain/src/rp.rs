@@ -145,6 +145,9 @@ pub struct RpSamplingParams {
     pub repetition_penalty: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
+    /// 上下文长度上限（对齐 SillyTavern `openai_max_context`）：设置后按「上下文 - 输出预留」从新到旧装入聊天历史
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_context: Option<u32>,
     #[serde(default)]
     pub stop: Vec<String>,
 }
@@ -170,6 +173,10 @@ pub struct RpPreset {
     pub permissions: Option<RpPresetPermissions>,
     #[serde(default)]
     pub thinking_display: Option<String>,
+    /// 回复篇幅覆盖：`None` 表示跟随全局助手配置（`AssistantConfig::reply_length`），
+    /// 否则直接覆盖为 `short`（短聊）/ `balanced`（适中）/ `detailed`（详聊）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_length: Option<crate::AssistantReplyLength>,
     #[serde(default)]
     pub updated_at: i64,
 }
@@ -478,6 +485,9 @@ pub struct RpPromptPreview {
     #[serde(default)]
     pub messages: Vec<RpPromptPreviewMessage>,
     pub total_estimated_tokens: u32,
+    /// 本次装配生效的上下文长度上限（未限制时为空）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_context: Option<u32>,
     #[serde(default)]
     pub triggered_lore: Vec<TriggeredLoreRef>,
     #[serde(default)]

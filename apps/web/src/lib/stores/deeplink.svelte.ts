@@ -229,6 +229,7 @@ export async function openTiebaLink(
 /** 从当前 Web 页面 URL 查询参数或 Hash（?open=<encodedUrl> 或 #/p/<tid>）提取待打开深链 */
 export function extractWebDeepLink(loc: Pick<Location, 'search' | 'hash'>): string | null {
   try {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary URLSearchParams inside pure parser
     const params = new URLSearchParams(loc.search || '');
     const openParam = params.get('open');
     if (openParam && openParam.trim()) {

@@ -1,4 +1,5 @@
 import { api, type PatrolStatus } from '../api';
+import { getBeijingDateKey, sanitizeSignForumsForDate } from '../utils/beijing-date';
 import type {
   AuditEvent,
   BookmarkItem,
@@ -581,7 +582,13 @@ class SwrCache {
         this.#personalizedFeed.set(scope, parsed.personalizedFeed);
       }
       if (parsed.signForums?.value) {
-        this.#signForums.set(scope, parsed.signForums);
+        const { snapshot } = sanitizeSignForumsForDate(
+          parsed.signForums.value,
+          parsed.signForums.at,
+        );
+        // 保留原始写入时间 at：若已跨北京自然日，isFreshSignForums() 会立即返回 false 强制拉新，
+        // 同时 snapshot 的昨日已签状态已被归零，彻底避免瞬开误显示昨日“已签”。
+        this.#signForums.set(scope, { value: snapshot, at: parsed.signForums.at });
       }
       if (Array.isArray(parsed.forums?.value)) {
         this.#forums.set(scope, parsed.forums);
@@ -1222,13 +1229,24 @@ class SwrCache {
     this.#schedulePersist();
   }
 
-  getSignForums(): SignForumListSnapshot | null {
+  getSignForums(nowMs: number = Date.now()): SignForumListSnapshot | null {
     const entry = this.#signForums.get(this.#scope);
-    return entry ? entry.value : null;
+    if (!entry) return null;
+    return sanitizeSignForumsForDate(entry.value, entry.at, nowMs).snapshot;
   }
 
-  isFreshSignForums(maxAgeMs = TTL_MS): boolean {
-    return isFreshEntry(this.#signForums.get(this.#scope), maxAgeMs);
+  getSignForumsDateCst(): string | null {
+    const entry = this.#signForums.get(this.#scope);
+    if (!entry) return null;
+    return getBeijingDateKey(entry.at);
+  }
+
+  isFreshSignForums(maxAgeMs = TTL_MS, nowMs: number = Date.now()): boolean {
+    const entry = this.#signForums.get(this.#scope);
+    if (!entry) return false;
+    // 贴吧签到按北京时间 00:00 重置：跨日后无论距上次缓存多近，都必须视为过期并重新拉取。
+    if (getBeijingDateKey(entry.at) !== getBeijingDateKey(nowMs)) return false;
+    return nowMs - entry.at < maxAgeMs;
   }
 
   setSignForums(value: SignForumListSnapshot, expectedScope?: string): void {
@@ -1237,15 +1255,20 @@ class SwrCache {
     this.#schedulePersist();
   }
 
-  patchSignForum(fid: number, isSignIn: boolean): void {
+  patchSignForum(fid: number, isSignIn: boolean, nowMs: number = Date.now()): void {
     const entry = this.#signForums.get(this.#scope);
     if (entry) {
-      const nextForums = entry.value.forums.map((f) =>
+      const { snapshot: base, crossedDay } = sanitizeSignForumsForDate(
+        entry.value,
+        entry.at,
+        nowMs,
+      );
+      const nextForums = base.forums.map((f) =>
         Number(f.fid) === fid ? { ...f, is_sign_in: isSignIn } : f,
       );
       this.#signForums.set(this.#scope, {
-        value: { ...entry.value, forums: nextForums },
-        at: entry.at,
+        value: { ...base, forums: nextForums },
+        at: crossedDay ? nowMs : entry.at,
       });
       this.#schedulePersist();
     }

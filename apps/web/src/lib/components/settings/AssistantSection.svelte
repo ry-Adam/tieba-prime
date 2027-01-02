@@ -15,7 +15,18 @@
     { value: 'balanced', label: '适中', desc: '1–2 段自然展开，适合正常讨论' },
     { value: 'detailed', label: '详聊', desc: '不限制篇幅，适合长文分析或深度推演' },
   ];
-  import { permissionDomain } from '$lib/utils/labels';
+  import { permissionDomain, protocol as protocolLabel } from '$lib/utils/labels';
+  import type { AssistantConfigWithVoice, VoiceInputMode } from '$lib/utils/voice-input';
+
+  const VOICE_MODE_OPTIONS: Array<{ value: VoiceInputMode; label: string; desc: string }> = [
+    { value: 'auto', label: '自动选择（默认）', desc: '有 Gemini / OpenAI 兼容接口时优先走云端，否则回退系统语音' },
+    { value: 'cloud', label: '云端转写 API', desc: '录音后调用转写接口，识别更准且标点自然' },
+    { value: 'native', label: '系统原生语音', desc: '调用设备自带语音识别，不消耗模型额度' },
+  ];
+  const VOICE_SEND_OPTIONS: Array<{ value: boolean; label: string; desc: string }> = [
+    { value: false, label: '填入输入框（可先编辑）', desc: '转写完成后放入草稿，方便修改错别字再发送' },
+    { value: true, label: '自动发送', desc: '转写完成后直接发送，适合连续口语交流' },
+  ];
   import SearchableSelect from '../ai/SearchableSelect.svelte';
   import { characterAvatarUrl, characterOption, type SearchableOption } from '../ai/rp-display';
   import AssistantPermissionsEditor from '../ai/AssistantPermissionsEditor.svelte';
@@ -28,8 +39,38 @@
   $effect(() => {
     data.assistant.ensure();
     data.lore.ensure();
+    data.providers.ensure();
   });
   const config = $derived(data.assistant.value);
+  const voiceConfig = $derived(config as AssistantConfigWithVoice | null);
+  const voiceMode = $derived<VoiceInputMode>(voiceConfig?.voice_input_mode ?? 'auto');
+  const voiceAutoSend = $derived(Boolean(voiceConfig?.voice_auto_send));
+  const sttProviderId = $derived(voiceConfig?.stt_provider_id ?? '');
+  const savedSttModel = $derived(voiceConfig?.stt_model ?? '');
+  const sttProviderOptions = $derived.by(() => {
+    const enabled = data.providers.value.filter((p) => p.enabled);
+    const list = [
+      {
+        value: '',
+        label: '自动跟随（推荐）',
+        description: '优先使用助手主模型或任意支持转写的已启用供应商',
+      },
+      ...enabled.map((p) => ({
+        value: p.id,
+        label: p.name,
+        description: `${protocolLabel[p.protocol]?.label ?? p.protocol}${p.model_name ? ` · ${p.model_name}` : ''}`,
+      })),
+    ];
+    if (sttProviderId && !enabled.some((p) => p.id === sttProviderId)) {
+      const saved = data.providers.value.find((p) => p.id === sttProviderId);
+      list.push({
+        value: sttProviderId,
+        label: saved ? `${saved.name}（已停用）` : '已保存供应商（不可用）',
+        description: '建议重新选择或切回自动跟随',
+      });
+    }
+    return list;
+  });
   const defaultCharacterId = $derived(assistantRp.globalCharacterId);
   const selectedCharacter = $derived(assistantRp.characters.find((card) => card.id === defaultCharacterId));
   const selectedAvatar = $derived(selectedCharacter && characterAvatarUrl(selectedCharacter));
@@ -69,9 +110,30 @@
     { label: '严谨', text: '你是贴吧 Prime 的随身助手。逐条列出依据和不确定之处，涉及处置时先说明影响范围，再给出建议。' },
   ];
   let persona = $state<string | null>(null);
+  let sttModelDraft = $state<string | null>(null);
   let saving = $state(false);
   let importingCharacter = $state(false);
   let charImportEl = $state<HTMLInputElement>();
+
+  async function saveVoice(mutate: (config: AssistantConfigWithVoice) => void) {
+    await saveLocked((c) => mutate(c as AssistantConfigWithVoice));
+    if (assistant.assistantConfig && data.assistant.value) {
+      assistant.assistantConfig = data.assistant.value;
+    }
+  }
+
+  async function saveSttModel() {
+    const trimmed = sttModelValue.trim();
+    const nextModel = trimmed || null;
+    await saveVoice((c) => {
+      c.stt_model = nextModel;
+    });
+    const persisted = (data.assistant.value as AssistantConfigWithVoice | null)?.stt_model ?? null;
+    if (persisted === nextModel) {
+      sttModelDraft = null;
+      ui.toast('已保存转写模型设置', 'success');
+    }
+  }
 
   async function handleImportCharacter(e: Event) {
     const el = e.currentTarget as HTMLInputElement;
@@ -110,6 +172,8 @@
     }
   }
   const personaText = $derived(persona ?? config?.persona_instruction ?? '');
+  const sttModelValue = $derived(sttModelDraft ?? savedSttModel);
+  const sttModelDirty = $derived(sttModelDraft !== null && sttModelDraft.trim() !== savedSttModel);
   const isDefault = $derived(!!config && !config.permissions.read_only_lock && DOMAINS.every(([d]) => config.permissions[d] === DEFAULTS[d]));
 </script>
 
@@ -236,7 +300,7 @@
   </Section>
 
   <Section title="回复篇幅">
-    <p class="mb-2.5 text-xs text-ink-3">控制 AI 助手与角色卡的默认说话节奏，也可在聊天输入框上方随时切换。</p>
+    <p class="mb-2.5 text-xs text-ink-3">控制 AI 助手与角色卡的默认说话节奏；可在助手的「预设」中按预设单独覆盖。</p>
     <div class="grid gap-2 sm:grid-cols-3" data-testid="settings-reply-length">
       {#each REPLY_LENGTH_OPTIONS as opt (opt.value)}
         <button
@@ -259,6 +323,89 @@
           <span class="mt-0.5 text-[11px] leading-snug text-ink-3">{opt.desc}</span>
         </button>
       {/each}
+    </div>
+  </Section>
+
+  <Section title="语音输入">
+    <div class="space-y-4" data-testid="settings-voice-input">
+      <div class="grid gap-2 sm:grid-cols-3" role="group" aria-label="识别模式">
+        {#each VOICE_MODE_OPTIONS as opt (opt.value)}
+          <button
+            type="button"
+            class="flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-colors {voiceMode === opt.value
+              ? 'border-accent bg-accent-soft/60 text-ink'
+              : 'border-line bg-raised/50 text-ink-2 hover:border-line-strong hover:text-ink'}"
+            disabled={saving}
+            aria-pressed={voiceMode === opt.value}
+            onclick={() => void saveVoice((c) => { c.voice_input_mode = opt.value; })}
+          >
+            <span class="text-sm font-medium {voiceMode === opt.value ? 'text-accent-text' : 'text-ink'}">{opt.label}</span>
+            <span class="mt-0.5 text-[11px] leading-snug text-ink-3">{opt.desc}</span>
+          </button>
+        {/each}
+      </div>
+
+      {#if voiceMode !== 'native'}
+        <div class="grid gap-3 sm:grid-cols-2">
+          <Field label="云端转写供应商">
+            <Select
+              class="w-full px-2.5 py-2 text-sm"
+              title="云端转写供应商"
+              value={sttProviderId}
+              options={sttProviderOptions}
+              disabled={saving}
+              onchange={(v) => {
+                const next = String(v || '').trim() || null;
+                void saveVoice((c) => { c.stt_provider_id = next; });
+              }}
+            />
+          </Field>
+
+          <Field label="转写模型名">
+            <input
+              type="text"
+              class="field"
+              value={sttModelValue}
+              disabled={saving}
+              placeholder="留空自动（Gemini 用当前模型，OpenAI 兼容默认 whisper-1 / SenseVoiceSmall）"
+              oninput={(e) => (sttModelDraft = e.currentTarget.value)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && sttModelDirty && !saving) {
+                  e.preventDefault();
+                  void saveSttModel();
+                }
+              }}
+            />
+            {#if sttModelDirty}
+              <div class="mt-2 flex justify-end gap-2">
+                <button type="button" class="btn" onclick={() => (sttModelDraft = null)}>还原</button>
+                <button type="button" class="btn btn-primary" disabled={saving} onclick={() => void saveSttModel()}>
+                  {saving ? '保存中…' : '保存'}
+                </button>
+              </div>
+            {/if}
+          </Field>
+        </div>
+      {/if}
+
+      <Field label="转写完成后行为" group>
+        <div class="grid gap-2 sm:grid-cols-2">
+          {#each VOICE_SEND_OPTIONS as opt (String(opt.value))}
+            <button
+              type="button"
+              class="flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-colors {voiceAutoSend === opt.value
+                ? 'border-accent bg-accent-soft/60 text-ink'
+                : 'border-line bg-raised/50 text-ink-2 hover:border-line-strong hover:text-ink'}"
+              disabled={saving}
+              aria-pressed={voiceAutoSend === opt.value}
+              onclick={() => void saveVoice((c) => { c.voice_auto_send = opt.value; })}
+            >
+              <span class="text-sm font-medium {voiceAutoSend === opt.value ? 'text-accent-text' : 'text-ink'}">{opt.label}</span>
+              <span class="mt-0.5 text-[11px] leading-snug text-ink-3">{opt.desc}</span>
+            </button>
+          {/each}
+        </div>
+      </Field>
     </div>
   </Section>
 

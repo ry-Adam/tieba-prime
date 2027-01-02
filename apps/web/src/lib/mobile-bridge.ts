@@ -66,6 +66,21 @@ export interface MobileSaveFileResult {
   filename: string;
 }
 
+export interface MobileAudioRecordingResult {
+  ok: boolean;
+  audioBase64: string;
+  mimeType: string;
+  filename: string;
+  durationMs: number;
+}
+
+export interface MobileSpeechResult {
+  ok: boolean;
+  text: string;
+  cancelled?: boolean;
+  error?: string;
+}
+
 interface LocalServerInfo {
   base_url: string;
   ws_url: string;
@@ -116,6 +131,17 @@ export const mobile = {
     dataBase64: string,
   ): Promise<MobileSaveFileResult> =>
     call<MobileSaveFileResult>('save_file', { filename, mimeType, dataBase64 }),
+
+  /** 开始 Android 原生麦克风录音（供云端转写 API 使用） */
+  startAudioRecording: (): Promise<{ ok: boolean }> => call<{ ok: boolean }>('start_audio_recording'),
+
+  /** 停止或取消 Android 原生录音；取消时丢弃录音文件并返回空数据 */
+  stopAudioRecording: (cancel = false): Promise<MobileAudioRecordingResult> =>
+    call<MobileAudioRecordingResult>('stop_audio_recording', { cancel }),
+
+  /** 调用 Android 系统原生语音识别 */
+  recognizeSpeechNative: (language = 'zh-CN'): Promise<MobileSpeechResult> =>
+    call<MobileSpeechResult>('recognize_speech_native', { language }),
 
   /** 同步安卓顶部状态栏与底部导航栏深浅色，避免应用内夜间模式出现上下白边 */
   setSystemBarsTheme(theme: 'light' | 'dark' | 'system'): Promise<void> {

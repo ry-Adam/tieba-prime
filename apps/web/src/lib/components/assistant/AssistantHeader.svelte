@@ -52,7 +52,7 @@
   <h2 class="flex shrink-0 items-center gap-1.5 text-base font-semibold">
     <span class={view === 'chat' && characterOptions.length ? 'sr-only sm:not-sr-only' : ''}>助手</span>
     {#if readOnly}
-      <span class="rounded bg-sunken px-1.5 py-0.5 text-[10px] font-medium text-ink-3" title="只读安全模式">只读</span>
+      <span class="rounded-sm bg-sunken px-1.5 py-0.5 text-[10px] font-medium text-ink-3" title="只读安全模式">只读</span>
     {/if}
   </h2>
   <div class="mr-auto min-w-0 flex-1 sm:max-w-52">

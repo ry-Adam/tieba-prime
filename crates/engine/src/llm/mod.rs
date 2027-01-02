@@ -15,6 +15,7 @@ mod sse_usage;
 mod ssrf;
 mod streaming;
 mod thinking;
+mod transcribe;
 
 use std::pin::Pin;
 use std::sync::{Mutex, MutexGuard};
@@ -31,6 +32,7 @@ use crate::EngineError;
 pub use anthropic::{build_anthropic_request, parse_anthropic_response, parse_anthropic_sse_data, parse_anthropic_sse_data_with_state};
 pub use budget::{BudgetReservation, TokenBudgetTracker};
 pub use client::{UniversalLlmClient};
+pub use transcribe::{DEFAULT_OPENAI_STT_MODEL, MAX_TRANSCRIBE_AUDIO_BYTES, transcribe_audio};
 pub use discovery::{curated_anthropic_models, parse_anthropic_models_response, parse_anthropic_models_response_with_base, parse_gemini_models_response, parse_gemini_models_response_with_base, parse_ollama_tags_response, parse_ollama_tags_response_with_base, parse_openai_models_response, parse_openai_models_response_with_base, parse_retry_after};
 pub use gemini::{GeminiSseState, build_gemini_request, build_gemini_request_with_options, parse_gemini_response, parse_gemini_sse_data, parse_gemini_sse_data_with_state};
 pub use images::{ASSISTANT_IMAGE_MAX_BYTES, ASSISTANT_IMAGE_MAX_EDGE, ASSISTANT_IMAGE_PASSTHROUGH_BYTES, ASSISTANT_MAX_IMAGES, fetch_tieba_images_as_parts, fetch_tieba_images_compressed, is_allowed_tieba_image_url, parse_data_url_image, prepare_image_part_from_bytes};

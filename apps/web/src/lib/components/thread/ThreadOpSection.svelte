@@ -207,8 +207,8 @@
     {:else}
       <span class="size-[38px] shrink-0 animate-pulse rounded-full bg-sunken"></span>
       <div class="min-w-0 flex-1">
-        <div class="flex h-5 items-center"><span class="h-4 w-24 animate-pulse rounded bg-sunken"></span></div>
-        <div class="mt-0.5 flex min-h-4 items-center"><span class="h-3 w-32 animate-pulse rounded bg-sunken"></span></div>
+        <div class="flex h-5 items-center"><span class="h-4 w-24 animate-pulse rounded-sm bg-sunken"></span></div>
+        <div class="mt-0.5 flex min-h-4 items-center"><span class="h-3 w-32 animate-pulse rounded-sm bg-sunken"></span></div>
       </div>
       <span class="size-8 shrink-0" aria-hidden="true"></span>
     {/if}
@@ -219,7 +219,7 @@
       <RichText text={opDisplayTitle} />
     </h1>
   {:else}
-    <div class="mt-3 flex h-[25px] items-center"><span class="h-5 w-4/5 animate-pulse rounded bg-sunken"></span></div>
+    <div class="mt-3 flex h-[25px] items-center"><span class="h-5 w-4/5 animate-pulse rounded-sm bg-sunken"></span></div>
   {/if}
 
   {#if opDisplayText.trim()}
@@ -228,8 +228,8 @@
     </div>
   {:else if !opPost && !opDisplayImages.length}
     <div class="mt-2.5 space-y-2 py-0.5" aria-hidden="true">
-      <span class="block h-4 w-full animate-pulse rounded bg-sunken"></span>
-      <span class="block h-4 w-3/4 animate-pulse rounded bg-sunken"></span>
+      <span class="block h-4 w-full animate-pulse rounded-sm bg-sunken"></span>
+      <span class="block h-4 w-3/4 animate-pulse rounded-sm bg-sunken"></span>
     </div>
   {/if}
 

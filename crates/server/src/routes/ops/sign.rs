@@ -163,13 +163,15 @@ pub async fn list_sign_logs(
     State(state): State<AppState>,
     Query(q): Query<SignLogsQuery>,
 ) -> ApiResult<Vec<SignLogEntry>> {
+    let account_id = q
+        .account_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let date = q.date.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let items = state
         .store
-        .list_sign_logs(
-            q.account_id.as_deref(),
-            q.date.as_deref(),
-            q.limit.unwrap_or(100),
-        )
+        .list_sign_logs(account_id, date, q.limit.unwrap_or(100))
         .await?;
     ok_json(items)
 }
@@ -240,6 +242,8 @@ pub async fn run_account_sign_all(
     let follows = with_background_read_lane(state.tieba.get_follow_forums(&bduss))
         .await
         .unwrap_or_default();
+    // 每次执行签到前先失效服务端签到列表缓存，确保永远以贴吧实时已签状态为准（杜绝跨日或过期缓存误判为 already_signed）。
+    state.read_cache.invalidate_sign_list();
     // Round 9 性能点 1：优先通过 get_forum_list_for_sign 一次性拿到全量关注吧与实时已签状态，
     // 直接跳过全部今日已签吧，并使用 msign_forums 分批极速批量签到（175 吧最多 4 次请求）。
     let sign_snapshot = with_background_read_lane(state.tieba.get_forum_list_for_sign(&bduss))

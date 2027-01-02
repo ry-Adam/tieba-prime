@@ -26,6 +26,8 @@ pub enum EngineError {
     Regex(String),
     #[error("模型调用失败：{0}")]
     Llm(String),
+    #[error("{0}")]
+    ContextOverflow(String),
     #[error("响应解析失败：{0}")]
     Parse(String),
     #[error("未找到对应的操作确认单")]
@@ -55,7 +57,10 @@ pub use assistant::{
     RP_WEB_SEARCH_GUIDANCE, RpAssembleInput, RpAssembleOutput, RpChatBundle, RpChatOutcome,
     RpMacroContext, ToolExecutionResult, ToolExecutionStatus, TPCARD_PNG_KEYWORD,
     WEB_SEARCH_GUIDANCE, apply_mvu_update_blocks, apply_rp_cleaners, assemble_rp_messages,
-    build_reply_length_cue, builtin_card_avatar_data_url, builtin_card_cover_png,
+    apply_reply_length_to_messages, build_reply_length_cue, build_reply_length_turn_anchor,
+    estimate_tool_tokens, is_context_length_exceeded_error, parse_upstream_context_limit,
+    resolve_effective_reply_length, resolve_rp_effective_provider, rp_reserved_input_tokens,
+    builtin_card_avatar_data_url, builtin_card_cover_png,
     builtin_kurisu_character,
     builtin_kurisu_lore_entries, builtin_kurisu_lore_pack_meta, builtin_rp_presets,
     classify_tool_execution, effective_policy, embed_sillytavern_chara_png, expand_rp_macros,
@@ -112,6 +117,7 @@ pub use llm::{
     parse_anthropic_sse_data_with_state, parse_data_url_image, parse_gemini_models_response,
     parse_ollama_tags_response, parse_openai_models_response, parse_retry_after,
     parse_verdict_json, prepare_image_part_from_bytes, split_thinking,
+    DEFAULT_OPENAI_STT_MODEL, MAX_TRANSCRIBE_AUDIO_BYTES, transcribe_audio,
 };
 pub use lore::{
     AssistantLoreMatch, LoreFuzzyCandidate, LoreMatcher, LoreRerankPick, LoreTurnContext,

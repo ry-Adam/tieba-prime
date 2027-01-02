@@ -79,7 +79,7 @@
           </div>
           <div class="mt-0.5 flex items-center justify-between gap-2">
             {#if info.loading}
-              <span class="my-0.5 block h-3.5 w-28 animate-pulse rounded bg-ink/10 dark:bg-white/[0.08]" aria-label="加载中"></span>
+              <span class="my-0.5 block h-3.5 w-28 animate-pulse rounded-sm bg-ink/10 dark:bg-white/[0.08]" aria-label="加载中"></span>
             {:else}
               <span class="min-w-0 flex-1 truncate text-[12.5px] text-ink-3">{info.text}</span>
             {/if}

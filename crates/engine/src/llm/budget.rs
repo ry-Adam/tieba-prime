@@ -351,6 +351,8 @@ pub(super) fn is_transient_engine_error(err: &EngineError) -> bool {
             is_retryable_reqwest_error(req_err)
                 || req_err.status().is_some_and(is_retryable_status)
         }
+        // 请求超出上下文是请求自身的问题，不代表模型服务不健康
+        EngineError::Llm(msg) if crate::assistant::is_context_length_exceeded_error(msg) => false,
         EngineError::Llm(msg) => {
             let lower = msg.to_ascii_lowercase();
             const TRANSIENT_PHRASES: &[&str] = &[

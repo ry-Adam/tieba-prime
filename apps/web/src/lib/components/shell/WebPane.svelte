@@ -86,7 +86,7 @@
   </div>
   <div bind:this={area} class="relative min-h-0 flex-1 bg-sunken">
     {#if live && workspace.webSnapshot}
-      <img src={workspace.webSnapshot} alt="" referrerpolicy="no-referrer" onerror={() => (workspace.webSnapshot = null)} class="size-full object-cover object-left-top" />
+      <img src={workspace.webSnapshot} alt="" referrerpolicy="no-referrer" onerror={() => (workspace.webSnapshot = null)} class="size-full object-cover object-top-left" />
     {:else if tab.ready && !live}
       <button class="flex size-full items-center justify-center text-sm text-ink-2" onclick={() => workspace.activate(tab.id)}>点这里继续看「{tab.title}」</button>
     {:else if !tab.ready}

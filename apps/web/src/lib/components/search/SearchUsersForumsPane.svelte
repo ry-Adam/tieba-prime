@@ -92,8 +92,8 @@
             <div class="flex items-center gap-3.5 rounded-xl border border-line bg-panel px-4 py-3.5">
               <span class="block size-11 shrink-0 animate-pulse rounded-xl bg-sunken"></span>
               <div class="min-w-0 flex-1 space-y-1.5">
-                <span class="block h-4 w-28 animate-pulse rounded bg-sunken"></span>
-                <span class="block h-3 w-40 animate-pulse rounded bg-sunken/75"></span>
+                <span class="block h-4 w-28 animate-pulse rounded-sm bg-sunken"></span>
+                <span class="block h-3 w-40 animate-pulse rounded-sm bg-sunken/75"></span>
               </div>
               <span class="block h-8 w-16 shrink-0 animate-pulse rounded-full bg-sunken/80"></span>
             </div>
@@ -249,12 +249,12 @@
               <span class="block size-11 shrink-0 animate-pulse rounded-full bg-sunken"></span>
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex items-center gap-2">
-                  <span class="block h-4 w-24 animate-pulse rounded bg-sunken"></span>
-                  <span class="block h-4 w-12 animate-pulse rounded bg-sunken/75"></span>
+                  <span class="block h-4 w-24 animate-pulse rounded-sm bg-sunken"></span>
+                  <span class="block h-4 w-12 animate-pulse rounded-sm bg-sunken/75"></span>
                 </div>
-                <span class="block h-3 w-36 animate-pulse rounded bg-sunken/70"></span>
+                <span class="block h-3 w-36 animate-pulse rounded-sm bg-sunken/70"></span>
               </div>
-              <span class="block size-4 shrink-0 animate-pulse rounded bg-sunken/60"></span>
+              <span class="block size-4 shrink-0 animate-pulse rounded-sm bg-sunken/60"></span>
             </div>
           {/each}
         </div>

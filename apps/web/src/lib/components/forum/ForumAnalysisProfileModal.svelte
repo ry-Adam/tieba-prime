@@ -166,7 +166,7 @@
 <Modal title="本吧历史分析口径 · {forumTitle(forum.fname)}" width={680} {onclose}>
   {#if loading}
     <div class="space-y-3 py-6" aria-busy="true">
-      <div class="h-4 w-1/3 animate-pulse rounded bg-sunken"></div>
+      <div class="h-4 w-1/3 animate-pulse rounded-sm bg-sunken"></div>
       <div class="h-16 w-full animate-pulse rounded-lg bg-sunken"></div>
       <div class="h-24 w-full animate-pulse rounded-lg bg-sunken"></div>
     </div>

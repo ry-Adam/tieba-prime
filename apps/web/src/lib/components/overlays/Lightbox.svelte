@@ -57,9 +57,12 @@
 
   let dialog: HTMLDialogElement;
   let activeImgEl = $state<HTMLImageElement | null>(null);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative DOM ref map, never read in template/$derived
   const slideImgEls = new Map<number, HTMLImageElement>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative DOM ref map, never read in template/$derived
   const slideScrollEls = new Map<number, HTMLDivElement>();
 
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- imperative pointer tracking map, never read in template/$derived
   const pointers = new Map<number, Point2D>();
   let velocitySamples: VelocitySample[] = [];
   let gesture = {
@@ -944,7 +947,7 @@
                   role="status"
                   aria-live="polite"
                 >
-                  <LoaderCircle size={26} class="animate-spin drop-shadow" />
+                  <LoaderCircle size={26} class="animate-spin drop-shadow-sm" />
                   <span class="rounded-full bg-black/45 px-2.5 py-0.5 text-xs backdrop-blur-xs">正在加载原图…</span>
                 </div>
               {/if}

@@ -453,7 +453,7 @@
             {#if u.aliases.length}
               <div class="mt-0.5 flex flex-wrap gap-1">
                 {#each u.aliases.slice(0, 3) as alias (alias)}
-                  <span class="rounded bg-sunken px-1 text-[11px] leading-4 text-ink-2">曾用名 {alias}</span>
+                  <span class="rounded-sm bg-sunken px-1 text-[11px] leading-4 text-ink-2">曾用名 {alias}</span>
                 {/each}
               </div>
             {/if}

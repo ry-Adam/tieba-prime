@@ -145,9 +145,9 @@
           <div class="flex min-w-28 items-center gap-1.5">
             <span class="text-xs text-ink">{info.label}</span>
             {#if lockedByReadOnly}
-              <span class="rounded bg-sunken px-1 py-0.5 text-[10px] text-ink-3 whitespace-nowrap">只读锁定</span>
+              <span class="rounded-sm bg-sunken px-1 py-0.5 text-[10px] text-ink-3 whitespace-nowrap">只读锁定</span>
             {:else if isClamped}
-              <span class="rounded bg-warn-soft px-1 py-0.5 text-[10px] text-warn-text whitespace-nowrap">生效：{POLICY_LABEL[clamped]}</span>
+              <span class="rounded-sm bg-warn-soft px-1 py-0.5 text-[10px] text-warn-text whitespace-nowrap">生效：{POLICY_LABEL[clamped]}</span>
             {/if}
           </div>
           <Segmented

@@ -198,22 +198,24 @@ struct RoleRoutedLlmAdapter {
 impl LlmClient for RoleRoutedLlmAdapter {
     async fn complete(
         &self,
-        _provider: &ResolvedProvider,
+        provider: &ResolvedProvider,
         messages: &[LlmMessage],
         tools: &[LlmToolDef],
     ) -> Result<LlmResponse, EngineError> {
-        self.routed.complete_for_role(&self.role, messages, tools).await
+        self.routed
+            .complete_for_role_as(&self.role, provider, messages, tools)
+            .await
     }
 
     async fn stream_complete(
         &self,
-        _provider: &ResolvedProvider,
+        provider: &ResolvedProvider,
         messages: &[LlmMessage],
         tools: &[LlmToolDef],
     ) -> Result<Pin<Box<dyn Stream<Item = Result<LlmStreamChunk, EngineError>> + Send>>, EngineError>
     {
         self.routed
-            .stream_complete_for_role(&self.role, messages, tools)
+            .stream_complete_for_role_as(&self.role, provider, messages, tools)
             .await
     }
 }

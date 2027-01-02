@@ -245,6 +245,7 @@
   }
 
   function mergeComments(base: CommentItem[], incoming: CommentItem[]): CommentItem[] {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedupe set inside pure helper
     const seen = new Set<number>();
     const out: CommentItem[] = [];
     for (const item of [...base, ...incoming]) {
@@ -469,7 +470,6 @@
     >
       <!-- 楼层原话区：短视口/软键盘模式下默认折叠为单行摘要，避免挤压楼中楼回复可视区 -->
       {#if ui.shortViewport && !expandParentInCompact}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <section
           class="flex items-center gap-2 border-b border-line/50 px-3 py-1.5"
           aria-label="原楼层内容"
@@ -501,7 +501,6 @@
           </button>
         </section>
       {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <section
           class="{ui.shortViewport ? 'px-3 py-2' : 'px-4 py-3.5'}"
           aria-label="原楼层内容"
@@ -534,7 +533,7 @@
               <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13.5px]">
                 <button
                   type="button"
-                  class="min-w-0 truncate rounded text-left font-medium text-ink hover:text-accent-text"
+                  class="min-w-0 truncate rounded-sm text-left font-medium text-ink hover:text-accent-text"
                   onclick={() => openAuthor(post.author)}
                 >
                   {displayName(post.author)}
@@ -737,7 +736,7 @@
                   <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px]">
                     <button
                       type="button"
-                      class="relative min-w-0 truncate rounded text-left font-medium text-ink-2 hover:text-accent-text max-md:before:absolute max-md:before:-inset-y-2 max-md:before:inset-x-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0"
+                      class="relative min-w-0 truncate rounded-sm text-left font-medium text-ink-2 hover:text-accent-text max-md:before:absolute max-md:before:-inset-y-2 max-md:before:inset-x-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0"
                       onclick={() => openAuthor(c.author)}
                     >
                       {displayName(c.author)}
@@ -805,7 +804,7 @@
                   {#if c.reply_to_name}
                     <span class="text-ink-3">回复 </span><button
                       type="button"
-                      class="relative z-10 inline rounded font-medium text-ink-2 hover:text-accent-text hover:underline disabled:cursor-default disabled:no-underline disabled:hover:text-ink-2 max-md:before:absolute max-md:before:-inset-y-1.5 max-md:before:inset-x-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:inset-x-0"
+                      class="relative z-10 inline rounded-sm font-medium text-ink-2 hover:text-accent-text hover:underline disabled:cursor-default disabled:no-underline disabled:hover:text-ink-2 max-md:before:absolute max-md:before:-inset-y-1.5 max-md:before:inset-x-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:inset-x-0"
                       disabled={!c.reply_to_portrait}
                       onclick={() => {
                         if (!c.reply_to_portrait) return;

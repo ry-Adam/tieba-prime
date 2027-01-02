@@ -23,23 +23,26 @@ use tieba_prime_domain::{
     BUILTIN_KURISU_CHARACTER_ID, BUILTIN_KURISU_LORE_PACK_ID, BUILTIN_KURISU_PRESET_ID,
     DEFAULT_ASSISTANT_CHARACTER_ID,
     DEFAULT_ASSISTANT_PRESET_ID, LoreEntry, LoreFuzzyMode, RpCharacterCard, RpLorePackMeta,
-    RpLorePackSummary, RpPreset, RpPromptPreview, RpUserPersona, TIEBA_PRIME_CARD_FORMAT,
-    TextCleaner, TiebaPrimeCardBundle, builtin_default_character_card, preset_has_enabled_marker,
+    RpLorePackSummary, RpPreset, RpPromptPreview, RpPromptPreviewMessage, RpUserPersona,
+    TIEBA_PRIME_CARD_FORMAT, TextCleaner, TiebaPrimeCardBundle, builtin_default_character_card,
+    effective_assistant_permissions, preset_has_enabled_marker,
 };
 use tieba_prime_engine::{
-    AssistantStreamEvent, LlmMessage, RpAssembleInput, RpChatBundle, RpChatOutcome,
+    AssistantOrchestrator, AssistantStreamEvent, LlmMessage, RpAssembleInput, RpChatBundle, RpChatOutcome,
     RpMacroContext, assemble_rp_messages, builtin_card_avatar_data_url, builtin_rp_presets,
     cover_to_png, expand_rp_macros, export_sillytavern_character_v2_json,
     export_sillytavern_preset_json, export_sillytavern_worldbook_json, export_tieba_prime_card_png,
     import_character_card_bytes, import_sillytavern_preset_json, import_sillytavern_worldbook_json,
     sanitize_ui_context, scope_rp_cleaners, strip_png_metadata, wrap_untrusted_content,
+    build_reply_length_cue, estimate_tokens, resolve_effective_reply_length,
+    resolve_rp_effective_provider, rp_reserved_input_tokens,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use super::assistant::{
-    AbortOnDrop, CancelStream, active_assistant_account_id, load_memory_context,
+    AbortOnDrop, CHAT_HISTORY_WINDOW, CancelStream, active_assistant_account_id, load_memory_context,
     prepare_assistant_chat,
 };
 use super::{ApiError, ApiResult, ok_json};
@@ -601,12 +604,16 @@ pub(super) async fn load_rp_chat_bundle(
         } else {
             DEFAULT_ASSISTANT_PRESET_ID
         });
-    let preset = presets
+    let preset = match presets
         .iter()
         .find(|p| p.id == target_preset_id)
         .cloned()
         .or_else(|| presets.into_iter().next())
-        .unwrap_or_else(|| builtin_rp_presets().into_iter().next().expect("builtin preset"));
+        .or_else(|| builtin_rp_presets().into_iter().next())
+    {
+        Some(p) => p,
+        None => return Err(ApiError::internal("内置预设缺失")),
+    };
 
     let persona = if let Some(pid) = session_rp.persona_id.as_deref().filter(|s| !s.trim().is_empty()) {
         personas.into_iter().find(|p| p.id == pid)
@@ -1491,8 +1498,10 @@ pub async fn prompt_preview(
         Vec::new()
     };
 
+    let skipped = history_msgs.len().saturating_sub(CHAT_HISTORY_WINDOW);
     let mut chat_pairs: Vec<(String, String)> = history_msgs
         .into_iter()
+        .skip(skipped)
         .map(|m| (m.role, m.content))
         .collect();
     if let Some(draft) = req.draft.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -1570,14 +1579,23 @@ pub async fn prompt_preview(
         .unwrap_or(2048);
     let recursive_scanning = rp.lore_pack_metas.iter().any(|m| m.recursive_scanning);
 
-    let mut extra_system_blocks = Vec::new();
-    if let Some(length_cue) =
-        tieba_prime_engine::build_reply_length_cue(cfg.reply_length, rp_active)
-    {
-        extra_system_blocks.push(length_cue.to_string());
-    }
+    let reply_length = resolve_effective_reply_length(Some(&rp.preset), &cfg);
+    // 与实际对话同一套输出上限与工具占用，保证预览的历史裁剪结果一致
+    let effective_max_tokens = match state.resolve_provider_for_role("assistant").await? {
+        Some(provider) => {
+            let resolved = resolve_rp_effective_provider(&provider, rp.preset.sampling.clone());
+            resolved.provider.max_tokens
+        }
+        None => rp.preset.sampling.max_tokens.unwrap_or(4096),
+    };
+    let tools = AssistantOrchestrator::enabled_tools_scoped(
+        &effective_assistant_permissions(&perms, rp.preset.permissions.as_ref()),
+        tieba_tools_on,
+        preset_has_enabled_marker(&rp.preset, "rpBuilder"),
+        web_search_on,
+    );
 
-    let assembled = assemble_rp_messages(&RpAssembleInput {
+    let mut assembled = assemble_rp_messages(&RpAssembleInput {
         preset: &rp.preset,
         character: rp.character.as_ref(),
         persona: rp.persona.as_ref(),
@@ -1593,7 +1611,7 @@ pub async fn prompt_preview(
         token_budget,
         recursive_scanning,
         rp_active,
-        extra_system_blocks: &extra_system_blocks,
+        extra_system_blocks: &[],
         tieba_context_text: tieba_ctx_text.as_deref(),
         tieba_tools_guidance: tieba_tools_guidance.as_deref(),
         web_search_guidance: web_search_guidance.as_deref(),
@@ -1601,7 +1619,22 @@ pub async fn prompt_preview(
         current_turn: rp.session_rp.turn_count.saturating_add(1),
         lore_timers: &rp.session_rp.lore_timers,
         lore_rerank: None,
+        effective_max_tokens,
+        max_context_override: None,
+        reserved_input_tokens: rp_reserved_input_tokens(&tools, reply_length, rp_active, None),
     });
+    let cue = build_reply_length_cue(reply_length, rp_active);
+    let cue_tokens = estimate_tokens(cue);
+    assembled.preview.messages.push(RpPromptPreviewMessage {
+        role: "system".to_string(),
+        source: "reply_length".to_string(),
+        content: cue.to_string(),
+        estimated_tokens: cue_tokens,
+    });
+    assembled.preview.total_estimated_tokens = assembled
+        .preview
+        .total_estimated_tokens
+        .saturating_add(cue_tokens);
     ok_json(assembled.preview)
 }
 
@@ -1821,6 +1854,7 @@ pub async fn regenerate_message(
 
     let history: Vec<LlmMessage> = history_slice
         .iter()
+        .skip(history_slice.len().saturating_sub(CHAT_HISTORY_WINDOW))
         .map(|m| match m.role.as_str() {
             "assistant" => LlmMessage::assistant(&m.content),
             "system" => LlmMessage::system(&m.content),
@@ -2446,6 +2480,87 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn rp_prompt_preview_trims_by_max_context_and_appends_reply_length() {
+        let state = test_state().await;
+        let app = build_router(state.clone());
+        let sid = "s-context";
+        for i in 0..30 {
+            let mut msg = AssistantChatMessage {
+                id: format!("ctx-{i}"),
+                session_id: sid.to_string(),
+                role: if i % 2 == 0 { "user" } else { "assistant" }.to_string(),
+                content: format!("第{i}条{}", "字".repeat(400)),
+                thinking: None,
+                confirm_cards: Vec::new(),
+                deep_links: Vec::new(),
+                tool_steps: Vec::new(),
+                attachments: Vec::new(),
+                swipes: Vec::new(),
+                swipe_index: 0,
+                triggered_lore: Vec::new(),
+                created_at: chrono::Utc::now(),
+            };
+            msg.created_at += chrono::Duration::milliseconds(i);
+            let account = super::super::assistant::active_assistant_account_id(&state).await;
+            state
+                .store
+                .append_assistant_message_for_account(&account, &msg)
+                .await
+                .unwrap();
+        }
+        let (st, preset) = call_json(
+            &app,
+            Method::POST,
+            "/api/assistant/rp/presets",
+            Some(json!({
+                "name": "紧上下文",
+                "sampling": { "max_context": 3000, "max_tokens": 500 },
+                "reply_length": "detailed",
+                "steps": []
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{preset}");
+        assert_eq!(preset["data"]["sampling"]["max_context"], 3000);
+        let (st, _) = call_json(
+            &app,
+            Method::PUT,
+            &format!("/api/assistant/sessions/{sid}/rp"),
+            Some(json!({ "preset_id": preset["data"]["id"] })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, val) = call_json(
+            &app,
+            Method::POST,
+            &format!("/api/assistant/sessions/{sid}/prompt-preview"),
+            Some(json!({ "draft": "最新问题" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{val}");
+        let data = &val["data"];
+        assert_eq!(data["max_context"], 3000);
+        let messages = data["messages"].as_array().unwrap();
+        let last = messages.last().unwrap();
+        assert_eq!(last["source"], "reply_length");
+        assert_eq!(last["role"], "system");
+        assert!(last["content"].as_str().unwrap().contains("详聊"));
+        let total: u64 = messages
+            .iter()
+            .map(|m| m["estimated_tokens"].as_u64().unwrap())
+            .sum();
+        assert_eq!(data["total_estimated_tokens"].as_u64().unwrap(), total);
+        let history: Vec<&str> = messages
+            .iter()
+            .filter_map(|m| m["content"].as_str())
+            .filter(|c| c.starts_with('第'))
+            .collect();
+        assert!(!history.is_empty() && history.len() < 30, "{val}");
+        assert!(history.last().unwrap().starts_with("第29条"));
+        assert!(messages.iter().any(|m| m["content"] == "最新问题"));
     }
 
     #[tokio::test]

@@ -114,7 +114,7 @@
     </Field>
     {#if !items}
       <Field label="要封禁的人" hint="每行一个，贴吧号、用户名、主页链接、分享口令可以混着贴">
-        <textarea class="field placeholder:text-ink-3/60" rows="10" bind:value={text} spellcheck="false" disabled={busy === 'parse'} placeholder={'1234567890\n某某某\nhttps://tieba.baidu.com/home/main?id=tb.1.…'}></textarea>
+        <textarea class="field placeholder:text-ink-3/60" rows="10" bind:value={text} spellcheck="false" disabled={busy === 'parse'} placeholder="1234567890&#10;某某某&#10;https://tieba.baidu.com/home/main?id=tb.1.…"></textarea>
       </Field>
       <button class="btn btn-primary self-start disabled:bg-sunken disabled:text-ink-2 disabled:border-line-strong disabled:opacity-80" disabled={!text.trim() || busy !== null} onclick={parse}>{busy === 'parse' ? '正在识别…' : '识别名单'}</button>
       {#if lines}<p class="-mt-2 text-xs text-ink-3 tabular-nums">共 {lines} 行</p>{/if}

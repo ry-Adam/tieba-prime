@@ -18,11 +18,12 @@ SUMMARY_ONLY=0
 #     web (6 exercised src/lib TS modules):      lines 89.42%, funcs 74.71%, branches 82.79%
 #     desktop (28 JS modules, incl. preload):    lines 72.78%, funcs 68.49%, branches 72.39%
 # - Rust was NOT locally measurable (cargo-llvm-cov / llvm-tools-preview absent on host).
-#   Its default floors (1.0 / 1.0 / 0.0) are conservative smoke floors that verify non-zero
-#   instrumentation without inventing fake baselines; recalibrate after the first CI run.
+#   Its default floors (35.0 / 30.0 / 0.0) are conservative non-regression thresholds for
+#   ~750 Rust tests and 13 offline integration suites; recalibrate to baseline - 3% after the
+#   first measured cargo-llvm-cov CI artifact run.
 #   Branch floor 0.0 skips branch gating when stable Rust llvm-cov emits branches.count == 0.
-RUST_MIN_LINES="${RUST_MIN_LINES:-1.0}"
-RUST_MIN_FUNCS="${RUST_MIN_FUNCS:-1.0}"
+RUST_MIN_LINES="${RUST_MIN_LINES:-35.0}"
+RUST_MIN_FUNCS="${RUST_MIN_FUNCS:-30.0}"
 RUST_MIN_BRANCHES="${RUST_MIN_BRANCHES:-0.0}"
 
 WEB_MIN_LINES="${WEB_MIN_LINES:-85.0}"

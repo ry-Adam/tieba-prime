@@ -173,6 +173,7 @@
         )
       : discovered;
 
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local grouping Map inside $derived.by
     const map = new Map<string, DiscoveredModel[]>();
     for (const item of list) {
       const groupName = item.group?.trim() || '其他';
@@ -496,7 +497,7 @@
               <span class="text-xs text-ink-3 tabular-nums">{groupedModels.total}/{discovered.length}</span>
               <button
                 type="button"
-                class="rounded p-0.5 text-ink-3 hover:bg-hover hover:text-ink"
+                class="rounded-sm p-0.5 text-ink-3 hover:bg-hover hover:text-ink"
                 aria-label="清空搜索"
                 onclick={() => {
                   modelSearch = '';

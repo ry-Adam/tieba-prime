@@ -14,7 +14,11 @@ use reqwest::Url;
 use serde_json::{Value, json};
 
 const BROWSER_UA: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
-const APP_UA: &str = "TiebaPrime/0.1.3 (https://github.com/ry-Adam/tieba-prime)";
+const APP_UA: &str = concat!(
+    "TiebaPrime/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/ry-Adam/tieba-prime)"
+);
 const MAX_FETCH_BYTES: usize = 512 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 

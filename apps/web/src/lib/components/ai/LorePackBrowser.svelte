@@ -571,10 +571,10 @@
                   {#if keywords.length}
                     <span class="flex max-w-[74%] min-w-0 items-center gap-0.5">
                       {#each keywords.slice(0, 4) as keyword, ki (uniqueKey(keyword, ki))}
-                        <span class="min-w-0 truncate rounded bg-sunken px-1 py-0.5 text-ink-2" title={keyword}>{keyword}</span>
+                        <span class="min-w-0 truncate rounded-sm bg-sunken px-1 py-0.5 text-ink-2" title={keyword}>{keyword}</span>
                       {/each}
                       {#if keywords.length > 4}
-                        <span class="shrink-0 rounded bg-sunken px-1 py-0.5 text-ink-3">+{keywords.length - 4}</span>
+                        <span class="shrink-0 rounded-sm bg-sunken px-1 py-0.5 text-ink-3">+{keywords.length - 4}</span>
                       {/if}
                     </span>
                   {/if}
