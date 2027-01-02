@@ -3192,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "tieba-prime"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3228,7 +3228,7 @@ dependencies = [
 
 [[package]]
 name = "tieba-prime-domain"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "serde",
@@ -3240,7 +3240,7 @@ dependencies = [
 
 [[package]]
 name = "tieba-prime-engine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aho-corasick",
  "async-trait",
@@ -3273,7 +3273,7 @@ dependencies = [
 
 [[package]]
 name = "tieba-prime-tieba"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aes",
  "anyhow",

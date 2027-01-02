@@ -197,8 +197,9 @@ mod tauri_shell {
     use crate::bridge::LoginCookieResult;
     use crate::bridge::{self, LocalServerInfo, MobileBridgeState};
     use crate::{
-        AutoStartOpenResult, BackgroundPatrolStatus, PendingDeepLinkResult, SaveFileResult,
-        ensure_embedded_core_started,
+        AutoStartOpenResult, BackgroundPatrolStatus, NativeSpeechRecognitionResult,
+        PendingDeepLinkResult, SaveFileResult, StartAudioRecordingResult,
+        StopAudioRecordingResult, ensure_embedded_core_started,
     };
 
     #[cfg(target_os = "android")]

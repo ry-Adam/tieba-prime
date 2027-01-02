@@ -3,11 +3,10 @@
 
 [package]
 name = "tieba-prime-mobile"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/ry-Adam/tieba-prime"
-homepage = "https://github.com/ry-Adam/tieba-prime"
 description = "贴吧 Prime Android 移动端壳（Tauri 2 内嵌 Rust 核心，纯 rustls）"
 
 [lib]

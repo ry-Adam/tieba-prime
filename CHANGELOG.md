@@ -2,7 +2,27 @@
 
 本文件记录 **贴吧 Prime** 每个公开发布版本的重要变更，版本号遵循语义化版本规范。
 
-## [0.1.4] - 2027-01-02
+## [0.1.5] - 2027-01-02
+
+> 注：`v0.1.4` 在发布流水线的移动端 Tauri 壳构建校验阶段拦截到一处语音桥接返回类型导入遗漏而未生成公开发布；本版本在修复该移动端编译问题后作为完整版本正式发布，包含原 `v0.1.4` 全部特性与修复。
+
+### 新增
+- **跨端语音输入与云端 STT 转写**：AI 助手输入框新增语音输入按钮，支持自动选择、浏览器/系统原生语音识别与云端语音转写（`POST /api/assistant/transcribe`，兼容 OpenAI `/audio/transcriptions` 与 Gemini `inlineData`，含 15 MiB 音频大小与 MIME 白名单及 SSRF/脱敏防护）；Android 端同步补齐原生录音与 `RecognitionService` 语音识别桥接。
+- **RP 上下文预算与预设篇幅管理**：预设新增 `max_context`（上下文长度）与 `reply_length`（回复篇幅），导入/导出 SillyTavern 预设时保留 `openai_max_context` 与篇幅设置；预设编辑面板提供独立「上下文长度」「最大回复」「回复篇幅」配置，并将篇幅档位从输入框顶部收口至预设设置中。
+- **真实 Wire 级端到端测试与工程/威胁模型手册**：新增零 Mock `LlmClient` 真实 HTTP 抓包测试 `wire_production_e2e.rs` 与安全/边界审计测试 `reliability_hardening_audit.rs`，并新增《威胁模型与生产可靠性手册》与《工程方法论与 AI 辅助高密度交付实践》。
+
+### 修复
+- **移动端 Tauri 壳语音桥接编译修复**：补全 `apps/mobile/src-tauri/src/lib.rs` 中 `tauri_shell` 模块对 `StartAudioRecordingResult`、`StopAudioRecordingResult`、`NativeSpeechRecognitionResult` 的导入，并清理 `apps/mobile/src-tauri/Cargo.toml` 冗余 `homepage` 告警。
+- **跨日签到缓存误显「昨日已签」**：后端关注吧签到列表缓存改为按北京时间（UTC+8）日期分键，一键签到与强制刷新前主动失效缓存；前端新增 `beijing-date` 工具，跨零点与海外时区下自动归零过期签到态。
+- **显式 `max_tokens` 被静默改写与上下文超限报错**：修正 `RoleRoutedLlmAdapter` 路由切换丢失预设采样参数的问题，修复 `ThinkingEffort::Auto` 对非推理模型错误抬升 `max_tokens` 至 `8192` 的缺陷；聊天历史窗口放宽至 200 条并按 `max_context` 动态裁剪；上游返回 400 上下文超限时自动静默收紧窗口重试（最多 2 次），不向用户暴露冗余报错也不触发渠道健康冷却。
+- **移动端软键盘弹出遮挡对话底部**：组合 `ResizeObserver`、`visualViewport` 与聚焦钉底窗口，在 Android `adjustResize` 下稳定抬升 AI 助手聊天列表。
+- **安全与边界加固**：统一 `self_hosted` / `cloud` 严格 fail-closed 管理员鉴权，扩展 IPv6 过渡/保留地址 SSRF 拦截，限制 PNG chunk 解析上限（4,096），补齐 AES-GCM 密文长度校验并清理 10+ 处运行时 `.unwrap()` / `.expect()`。
+
+### 工程与质量门禁
+- **前端 ESLint 零告警硬门禁**：修正扁平配置规则顺序并彻底清零 1,004 条存量 ESLint 警告，收紧 `lint` 脚本为 `--max-warnings=0`。
+- **Rust 覆盖率与文档防漂移门禁**：移除 `.github/workflows/coverage.yml` 中 `rust-coverage` 的 `continue-on-error` 与豁免标记，启用 35% 行 / 30% 函数初始防退化阈值；清理子 crate Cargo manifest 冗余警告；校准全部仓库文档的工具数（113）、路由数（200 路径 / 251 方法）、表数（43）与 `pnpm@12.14.0` 口径，并在 `scripts/ci-check-release-meta.sh` 新增 Step 5/5 文档防漂移自动化校验。
+
+## [0.1.4] - 2027-01-02（未发布，已由 v0.1.5 取代）
 
 ### 新增
 - **跨端语音输入与云端 STT 转写**：AI 助手输入框新增语音输入按钮，支持自动选择、浏览器/系统原生语音识别与云端语音转写（`POST /api/assistant/transcribe`，兼容 OpenAI `/audio/transcriptions` 与 Gemini `inlineData`，含 15 MiB 音频大小与 MIME 白名单及 SSRF/脱敏防护）；Android 端同步补齐原生录音与 `RecognitionService` 语音识别桥接。
