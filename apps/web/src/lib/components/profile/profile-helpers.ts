@@ -11,6 +11,7 @@ import type {
 } from '$lib/types';
 import { dedupeBy } from '$lib/utils/dedupe';
 import { toDate } from '$lib/utils/format';
+import { portraitUrl } from '$lib/utils/links';
 import { isImeComposing } from '$lib/utils/keyboard';
 import { webUrl } from '$lib/utils/links';
 import Copy from 'lucide-svelte/icons/copy';
@@ -55,7 +56,11 @@ export const tabClass = (on: boolean, compact = false) =>
   }`;
 
 /** 去掉头像标识后面可能带上的查询参数，方便比对同一个人 */
-export const plainPortrait = (value: string | null | undefined) => (value ?? '').split('?')[0];
+export const plainPortrait = (value: string | null | undefined) => (value ?? '').split('?')[0].trim();
+
+/** 判断查询串是否为裸贴吧 portrait（tb.1.xxx），加载态下避免直接展示成一大串出戏字符 */
+export const isRawPortraitQuery = (value: string | null | undefined): boolean =>
+  /^tb\.1\./i.test((value ?? '').trim());
 
 export const bareName = (fname: string) => fname.trim().replace(/吧$/, '');
 
@@ -82,7 +87,7 @@ export function buildSeedCard(seed: UserSeed): UserCard {
     portrait: seed.portrait,
     user_name: seed.user_name ?? '',
     nick_name: seed.nick_name ?? '',
-    avatar_url: seed.avatar_url ?? '',
+    avatar_url: seed.avatar_url || (isRawPortraitQuery(seed.portrait) ? portraitUrl(seed.portrait) : ''),
     intro: '',
     ip_location: seed.ip_location ?? '',
     tb_age: '',
@@ -194,6 +199,58 @@ export function buildProfileMenuItems(
     });
   }
   return items;
+}
+
+/** 格式化单吧封禁剩余时长（精确到天/小时/分钟，缺少秒级数据时回退剩余天数） */
+export function formatBlockRemaining(status: {
+  block_remaining_secs?: number | null;
+  block_days_left?: number | null;
+}): string {
+  const secs = status.block_remaining_secs;
+  if (typeof secs === 'number' && Number.isFinite(secs) && secs > 0) {
+    const totalMins = Math.floor(secs / 60);
+    const days = Math.floor(totalMins / (24 * 60));
+    const hours = Math.floor((totalMins % (24 * 60)) / 60);
+    const mins = totalMins % 60;
+    if (days > 0) return hours > 0 ? `剩 ${days} 天 ${hours} 小时` : `剩 ${days} 天`;
+    if (hours > 0) return mins > 0 ? `剩 ${hours} 小时 ${mins} 分` : `剩 ${hours} 小时`;
+    return `剩 ${Math.max(1, mins)} 分钟`;
+  }
+  if (typeof status.block_days_left === 'number' && status.block_days_left > 0) {
+    return `剩 ${status.block_days_left} 天`;
+  }
+  return '';
+}
+
+/** 格式化解封时间（本地 YYYY-MM-DD HH:mm） */
+export function formatBlockEndTime(endTimeSec: number | null | undefined): string {
+  if (typeof endTimeSec !== 'number' || !Number.isFinite(endTimeSec) || endTimeSec <= 0) return '';
+  const d = new Date(endTimeSec * 1000);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 组织管理页封禁详情提示条文本 */
+export function formatBlockDetailLine(status: {
+  is_blocked: boolean;
+  block_total_days?: number | null;
+  block_remaining_secs?: number | null;
+  block_days_left?: number | null;
+  block_end_time?: number | null;
+}): string | null {
+  if (!status.is_blocked) return null;
+  const parts: string[] = [];
+  if (typeof status.block_total_days === 'number' && status.block_total_days > 0) {
+    parts.push(`当前已封 ${status.block_total_days} 天`);
+  } else {
+    parts.push('当前处于封禁中');
+  }
+  const rem = formatBlockRemaining(status);
+  if (rem) parts.push(`剩余 ${rem.replace(/^剩\s*/, '')}`);
+  const endAt = formatBlockEndTime(status.block_end_time);
+  if (endAt) parts.push(`预计 ${endAt} 解封`);
+  return parts.join(' · ');
 }
 
 export function shouldIgnoreProfileEscape(

@@ -42,8 +42,9 @@ pub use executor::AssistantOrchestrator;
 pub use rp_assemble::{
     RP_BUILDER_METHODOLOGY, RP_TIEBA_TOOLS_GUIDANCE, RP_WEB_SEARCH_GUIDANCE, RpAssembleInput,
     RpAssembleOutput, RpMacroContext, WEB_SEARCH_GUIDANCE, apply_mvu_update_blocks,
-    apply_rp_cleaners, assemble_rp_messages, builtin_rp_presets, expand_rp_macros,
-    parse_st_regex_pattern, parse_st_regex_pattern_with_global, scope_rp_cleaners,
+    apply_rp_cleaners, assemble_rp_messages, build_reply_length_cue, builtin_rp_presets,
+    expand_rp_macros, parse_st_regex_pattern, parse_st_regex_pattern_with_global,
+    scope_rp_cleaners,
 };
 pub use rp_import::{
     ImportedCharacterBundle, ImportedPresetBundle, ImportedWorldbookBundle, MAX_ST_JSON_BYTES,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Ellipsis from 'lucide-svelte/icons/ellipsis';
   import { uniqueKey } from '$lib/utils/dedupe';
   import Pause from 'lucide-svelte/icons/pause';
@@ -199,7 +200,13 @@
       <li class="flex flex-wrap items-center gap-3 px-4 py-3">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <button class="truncate font-medium hover:text-accent-text" onclick={() => ui.openProfile(task.portrait)}>{task.nick_name}</button>
+            <button
+              class="truncate font-medium hover:text-accent-text"
+              onclick={() => {
+                data.seedUser({ portrait: task.portrait, nick_name: task.nick_name });
+                ui.openProfile(task.portrait);
+              }}>{task.nick_name}</button
+            >
             <Badge tone={loopStatus[task.status].tone}>{loopStatus[task.status].label}</Badge>
           </div>
           <p class="truncate text-sm text-ink-3 tabular-nums">{forumTitle(task.fname)} · 每次 {task.day} 天 · 已续 {task.executed_rounds}{task.total_rounds ? ` / ${task.total_rounds}` : ''} 次{task.reason ? ` · ${task.reason}` : ''}</p>
@@ -260,7 +267,14 @@
           {/if}
           <Field label="封谁"><input class="field" bind:value={d.target} placeholder="贴吧号、用户名、主页链接或分享口令" /></Field>
         {/if}
-        <Field label="在哪个吧"><select class="field" bind:value={d.fid}>{#each data.managed as f, __i (uniqueKey(f.fid, __i))}<option value={f.fid}>{forumTitle(f.fname)}</option>{/each}</select></Field>
+        <Field label="在哪个吧">
+          <Select
+            class="w-full"
+            title="选择贴吧"
+            bind:value={d.fid}
+            options={data.managed.map((f) => ({ value: f.fid, label: forumTitle(f.fname) }))}
+          />
+        </Field>
       {/if}
       <Field label="每次封几天" group><DaysPicker bind:value={d.day} /></Field>
       <div class="grid grid-cols-2 gap-3">

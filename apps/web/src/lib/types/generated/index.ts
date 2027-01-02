@@ -21,6 +21,7 @@ export type { AssistantMemoryCategory } from './AssistantMemoryCategory';
 export type { AssistantMemoryItem } from './AssistantMemoryItem';
 export type { AssistantPermissionDomain } from './AssistantPermissionDomain';
 export type { AssistantPermissions } from './AssistantPermissions';
+export type { AssistantReplyLength } from './AssistantReplyLength';
 export type { AssistantSessionSummary } from './AssistantSessionSummary';
 export type { AssistantToolStep } from './AssistantToolStep';
 export type { AssistantUserProfile } from './AssistantUserProfile';

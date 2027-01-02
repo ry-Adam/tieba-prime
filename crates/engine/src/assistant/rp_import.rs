@@ -1609,6 +1609,9 @@ fn tpcard_to_import_bundle(
         .iter()
         .filter_map(|old| pack_ids.get(old).cloned())
         .collect();
+    if card.bound_lore_pack_ids.is_empty() && !packs.is_empty() {
+        card.bound_lore_pack_ids = packs.iter().map(|p| p.pack_id.clone()).collect();
+    }
 
     // 正则：仅保留对话链路阶段
     let total = cleaners.len();
@@ -2765,6 +2768,47 @@ mod tests {
             (user.lore_entries[0].depth, user.lore_entries[0].role),
             (4, LoreRole::User)
         );
+    }
+
+    #[test]
+    fn tpcard_auto_binds_bundled_lore_packs_when_bound_ids_stale_or_empty() {
+        let mut card = import_character_card_json(
+            r#"{"spec":"chara_card_v2","spec_version":"2.0","data":{"name":"王洪文"}}"#,
+        )
+        .unwrap()
+        .card;
+        card.bound_lore_pack_ids = vec!["stale-v6-pack".to_string()];
+        let pack = RpLorePackMeta {
+            pack_id: "rpx-v7-pack".to_string(),
+            name: "测试世界书".to_string(),
+            description: String::new(),
+            scan_depth: 4,
+            token_budget: 2048,
+            recursive_scanning: false,
+            fuzzy_mode: tieba_prime_domain::LoreFuzzyMode::Off,
+            fuzzy_top_k: 5,
+            fuzzy_threshold: 0.35,
+            updated_at: 0,
+        };
+        let entry = LoreEntry {
+            id: "e-1".to_string(),
+            title: "测试词条".to_string(),
+            primary_keywords: vec!["关键词".into()],
+            content: "内容".to_string(),
+            pack_id: Some(pack.pack_id.clone()),
+            ..Default::default()
+        };
+        let imported = tpcard_to_import_bundle(TiebaPrimeCardBundle {
+            format: TIEBA_PRIME_CARD_FORMAT.to_string(),
+            character: card,
+            preset: None,
+            lore_packs: vec![pack],
+            lore_entries: vec![entry],
+            cleaners: Vec::new(),
+        })
+        .unwrap();
+        let bound_pack = imported.lore_pack.expect("should import bundled lore pack");
+        assert_eq!(imported.card.bound_lore_pack_ids, vec![bound_pack.pack_id]);
     }
 
     /// 仓库外整卡的导入验签：仅当设置 `TP_EXTERNAL_TPCARD` 时执行

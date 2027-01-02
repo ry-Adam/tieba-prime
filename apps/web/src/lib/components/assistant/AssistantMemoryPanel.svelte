@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Brain from 'lucide-svelte/icons/brain';
   import Loader2 from 'lucide-svelte/icons/loader-2';
   import Pencil from 'lucide-svelte/icons/pencil';
@@ -156,16 +157,13 @@
           bind:value={newMemoryContent}
         />
         <div class="flex shrink-0 items-center justify-between gap-2 sm:contents">
-          <select
-            class="field h-9 w-28 shrink-0 px-2 text-xs sm:h-8"
-            aria-label="记忆分类"
+          <Select
+            class="h-9 w-28 shrink-0 px-2 text-xs sm:h-8"
+            ariaLabel="记忆分类"
+            title="记忆分类"
             bind:value={newMemoryCategory}
-          >
-            <option value="preference">偏好</option>
-            <option value="identity">身份</option>
-            <option value="workflow">流程</option>
-            <option value="fact">事实</option>
-          </select>
+            options={[{ value: 'preference', label: '偏好' }, { value: 'identity', label: '身份' }, { value: 'workflow', label: '流程' }, { value: 'fact', label: '事实' }]}
+          />
           <button type="submit" class="btn btn-primary h-9 shrink-0 px-3 text-xs sm:h-8 sm:px-2.5" disabled={!newMemoryContent.trim()}>
             <Plus size={13} />添加
           </button>

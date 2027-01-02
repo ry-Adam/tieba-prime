@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Download from 'lucide-svelte/icons/download';
   import Plus from 'lucide-svelte/icons/plus';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
@@ -248,18 +249,18 @@
 />
 
 <div class="mb-2.5 flex flex-wrap items-center gap-1.5" data-testid="lore-filter-bar">
-  <select
-    class="field h-7 w-auto min-w-[132px] px-2 text-xs"
-    aria-label="筛选词库来源"
+  <Select
+    class="h-7 w-auto min-w-[140px] px-2 text-xs"
+    ariaLabel="筛选词库来源"
+    title="筛选词库来源"
     bind:value={filterKey}
-  >
-    <option value="all">全部词条（{data.lore.value.length}）</option>
-    <option value="forum">本吧专属</option>
-    <option value="custom">自定义词条</option>
-    {#each packs as pack (pack.id)}
-      <option value={`pack:${pack.id}`}>{pack.name}（{pack.entry_count}）</option>
-    {/each}
-  </select>
+    options={[
+      { value: 'all', label: `全部词条（${data.lore.value.length}）` },
+      { value: 'forum', label: '本吧专属' },
+      { value: 'custom', label: '自定义词条' },
+      ...packs.map((pack) => ({ value: `pack:${pack.id}`, label: `${pack.name}（${pack.entry_count}）` })),
+    ]}
+  />
   <input
     class="field h-7 min-w-[140px] flex-1 px-2 text-xs"
     bind:value={search}
@@ -390,35 +391,31 @@
 
       <div class="grid gap-2.5 md:grid-cols-2">
         <Field label="生效范围">
-          <select
-            class="field h-8 px-2 text-xs"
+          <Select
+            class="h-8 w-full px-2 text-xs"
+            title="生效范围"
             value={entry.scope}
-            onchange={(e) => {
-              const nextScope = (e.currentTarget as HTMLSelectElement).value as 'global' | 'forum';
+            options={[{ value: 'global', label: '全局生效' }, { value: 'forum', label: '仅指定贴吧' }]}
+            onchange={(v) => {
+              const nextScope = v as 'global' | 'forum';
               entry.scope = nextScope;
               if (nextScope === 'global') entry.fid = null;
               else if (!entry.fid) entry.fid = fid ?? data.managed[0]?.fid ?? data.forums.value[0]?.fid ?? null;
             }}
-          >
-            <option value="global">全局生效</option>
-            <option value="forum">仅指定贴吧</option>
-          </select>
+          />
         </Field>
         {#if entry.scope === 'forum'}
           <Field label="适用贴吧">
-            <select
-              class="field h-8 px-2 text-xs"
+            <Select
+              class="h-8 w-full px-2 text-xs"
+              title="适用贴吧"
               value={entry.fid ?? ''}
-              onchange={(e) => {
-                const v = Number((e.currentTarget as HTMLSelectElement).value);
-                entry.fid = v > 0 ? v : null;
+              options={[{ value: '', label: '选择贴吧' }, ...data.forums.value.map((f) => ({ value: f.fid, label: forumTitle(f.fname) }))]}
+              onchange={(v) => {
+                const n = Number(v);
+                entry.fid = n > 0 ? n : null;
               }}
-            >
-              <option value="">选择贴吧</option>
-              {#each data.forums.value as f (f.fid)}
-                <option value={f.fid}>{forumTitle(f.fname)}</option>
-              {/each}
-            </select>
+            />
           </Field>
         {/if}
       </div>
@@ -455,16 +452,18 @@
         </div>
         <div class="grid gap-2.5 md:grid-cols-[150px_1fr]">
           <Field label="附加条件">
-            <select
-              class="field h-8 px-2 text-xs"
+            <Select
+              class="h-8 w-full px-2 text-xs"
+              title="附加条件"
               value={entry.secondary_logic}
-              onchange={(e) => (entry.secondary_logic = e.currentTarget.value as RpLoreSecondaryLogic)}
-            >
-              <option value="and_any">任一</option>
-              <option value="and_all">全部</option>
-              <option value="not_any">均不含</option>
-              <option value="not_all">不全含</option>
-            </select>
+              options={[
+                { value: 'and_any', label: '任一' },
+                { value: 'and_all', label: '全部' },
+                { value: 'not_any', label: '均不含' },
+                { value: 'not_all', label: '不全含' },
+              ]}
+              onchange={(v) => (entry.secondary_logic = v as RpLoreSecondaryLogic)}
+            />
           </Field>
           <Field label="附加关键词"><ListInput raw={entry.is_regex} bind:values={entry.secondary_keywords} label="附加关键词" /></Field>
         </div>
@@ -477,11 +476,16 @@
 
       <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         <Field label="插入位置">
-          <select class="field h-8 px-2 text-xs" bind:value={entry.position}>
-            <option value="before_char">角色前</option>
-            <option value="after_char">角色后</option>
-            <option value="at_depth">深度 @D</option>
-          </select>
+          <Select
+            class="h-8 w-full px-2 text-xs"
+            title="插入位置"
+            bind:value={entry.position}
+            options={[
+              { value: 'before_char', label: '角色前' },
+              { value: 'after_char', label: '角色后' },
+              { value: 'at_depth', label: '深度 @D' },
+            ]}
+          />
         </Field>
         {#if entry.position === 'at_depth'}
           <Field label="深度">

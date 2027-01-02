@@ -942,28 +942,40 @@ class SwrCache {
     return req;
   }
 
+  #userKey(query: string): string {
+    const trimmed = query.trim();
+    const normalized = /^tb\.1\./i.test(trimmed) ? trimmed.split('?')[0].trim() : trimmed;
+    return `${this.#scope}:${normalized}`;
+  }
+
   getUser(query: string): UserCard | null {
-    const key = `${this.#scope}:${query}`;
-    const entry = this.#users.get(key);
+    const entry = this.#users.get(this.#userKey(query));
     return entry ? entry.value : null;
   }
 
   isFreshUser(query: string): boolean {
-    const key = `${this.#scope}:${query}`;
-    return isFreshEntry(this.#users.get(key));
+    return isFreshEntry(this.#users.get(this.#userKey(query)));
   }
 
   setUser(query: string, value: UserCard, expectedScope?: string): void {
     if (expectedScope !== undefined && expectedScope !== this.#scope) return;
-    const key = `${this.#scope}:${query}`;
-    this.#users.delete(key);
-    this.#users.set(key, { value, at: Date.now() });
+    const now = Date.now();
+    const keys = new Set<string>([this.#userKey(query)]);
+    if (value.portrait?.trim()) keys.add(this.#userKey(value.portrait));
+    if (value.user_name?.trim()) keys.add(this.#userKey(value.user_name));
+    for (const key of keys) {
+      this.#users.delete(key);
+      this.#users.set(key, { value, at: now });
+    }
     trimMap(this.#users, MAX_USERS);
   }
 
   invalidateUser(portraitOrQuery: string): void {
+    const targetKey = this.#userKey(portraitOrQuery);
+    const plainTarget = portraitOrQuery.split('?')[0].trim();
     for (const [key, entry] of this.#users) {
-      if (key === `${this.#scope}:${portraitOrQuery}` || entry.value.portrait === portraitOrQuery) {
+      const entryPlain = entry.value.portrait?.split('?')[0].trim() ?? '';
+      if (key === targetKey || (plainTarget && entryPlain === plainTarget)) {
         this.#users.delete(key);
       }
     }

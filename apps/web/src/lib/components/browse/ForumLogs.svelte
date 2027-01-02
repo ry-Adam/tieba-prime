@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
   import ScrollText from 'lucide-svelte/icons/scroll-text';
   import { api } from '$lib/api';
@@ -82,9 +83,11 @@
   function openTarget(view: TargetView, logType: string) {
     if (view.portrait) {
       const seed = data.getUserSeed(view.portrait);
+      const fallbackName =
+        view.name && !/^tb\.1\./i.test(view.name) && view.name !== '未知对象' ? view.name : undefined;
       data.seedUser({
         portrait: view.portrait,
-        nick_name: seed?.nick_name,
+        nick_name: seed?.nick_name || fallbackName,
         user_name: seed?.user_name,
       });
       ui.openProfile(view.portrait);
@@ -104,10 +107,13 @@
 <div class="flex flex-wrap items-center gap-2.5 px-5 pt-4 pb-2 max-md:px-4">
   <Segmented bind:value={kind} label="日志类型" options={[{ value: 'post', label: '帖子处理' }, { value: 'user', label: '用户处理' }]} />
   <div class="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0 max-sm:w-full">
-    <select class="field w-auto max-w-36" aria-label="按操作类型筛选" bind:value={actionFilter}>
-      <option value="">全部操作</option>
-      {#each actionTypes as act, actIdx (`${act}#${actIdx}`)}<option value={act}>{act}</option>{/each}
-    </select>
+    <Select
+      class="w-auto min-w-28 max-w-36"
+      ariaLabel="按操作类型筛选"
+      title="按操作类型筛选"
+      bind:value={actionFilter}
+      options={[{ value: '', label: '全部操作' }, ...actionTypes.map((act) => ({ value: act, label: act }))]}
+    />
     <input
       class="field w-44 max-sm:min-w-0 max-sm:flex-1"
       type="search"

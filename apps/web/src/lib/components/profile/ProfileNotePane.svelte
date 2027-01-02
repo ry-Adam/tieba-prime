@@ -6,6 +6,7 @@
   import { formatAuditEvent, loopStatus } from '$lib/utils/labels';
   import Badge from '../ui/Badge.svelte';
   import NoteEditor from './NoteEditor.svelte';
+  import { formatBlockRemaining } from './profile-helpers';
 
   let {
     shownCard,
@@ -45,7 +46,9 @@
           {#each blockedForums as f, __i (uniqueKey(f.fid, __i))}
             <li class="flex items-center gap-2 py-2">
               <span class="min-w-0 flex-1 truncate">{forumTitle(f.fname)}</span>
-              <Badge tone="danger">{f.block_days_left ? `封禁中，剩 ${f.block_days_left} 天` : '封禁中'}</Badge>
+              <Badge tone="danger">
+              {formatBlockRemaining(f) ? `封禁中 · ${formatBlockRemaining(f)}` : '封禁中'}
+            </Badge>
             </li>
           {/each}
           {#each userLoops as t, __i (uniqueKey(t.id, __i))}

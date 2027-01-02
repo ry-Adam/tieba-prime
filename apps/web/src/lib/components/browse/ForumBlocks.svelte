@@ -6,6 +6,7 @@
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import UserRound from 'lucide-svelte/icons/user-round';
   import { api, errorText } from '$lib/api';
+  import { data } from '$lib/stores/data.svelte';
   import { PagedList } from '$lib/stores/paged.svelte';
   import { swrCache } from '$lib/stores/swr-cache';
   import { ui } from '$lib/stores/ui.svelte';
@@ -66,6 +67,11 @@
       ui.toast('该记录缺少用户标识，无法打开主页', 'info');
       return;
     }
+    data.seedUser({
+      portrait: row.portrait?.trim() || q,
+      nick_name: row.nick_name,
+      user_name: row.user_name,
+    });
     ui.openProfile(q);
   }
 

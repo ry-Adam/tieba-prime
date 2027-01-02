@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { api, errorText } from '$lib/api';
   import { data } from '$lib/stores/data.svelte';
   import { ui } from '$lib/stores/ui.svelte';
@@ -48,10 +49,12 @@
     </Field>
     {#if data.accounts.value.length > 1}
       <Field label="使用账号">
-        <select class="field" bind:value={accountId}>
-          <option value="">自动选择</option>
-          {#each data.accounts.value as account (account.id)}<option value={account.id}>{account.label || displayName(account)}</option>{/each}
-        </select>
+        <Select
+          class="w-full"
+          title="选择使用账号"
+          bind:value={accountId}
+          options={[{ value: '', label: '自动选择' }, ...data.accounts.value.map((account) => ({ value: account.id, label: account.label || displayName(account) }))]}
+        />
       </Field>
     {/if}
     {#if error}<p class="text-sm text-danger-text" role="alert">{error}</p>{/if}

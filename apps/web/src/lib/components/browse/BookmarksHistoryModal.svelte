@@ -9,6 +9,7 @@
   import Segmented from '$lib/components/ui/Segmented.svelte';
   import State from '$lib/components/ui/State.svelte';
   import { browse } from '$lib/stores/browse.svelte';
+  import { swrCache } from '$lib/stores/swr-cache';
   import { ui } from '$lib/stores/ui.svelte';
   import { workspace } from '$lib/stores/workspace.svelte';
   import type { BookmarkItem, ReadHistoryItem } from '$lib/types';
@@ -73,6 +74,13 @@
   }
 
   function openBookmark(b: BookmarkItem) {
+    swrCache.seedThreadPreview({
+      tid: b.tid,
+      fid: b.fid || undefined,
+      fname: b.fname || undefined,
+      title: b.title || undefined,
+      author_name: b.author_name || undefined,
+    });
     onclose();
     workspace.openThread({
       tid: b.tid,
@@ -83,6 +91,13 @@
   }
 
   function openHistory(h: ReadHistoryItem) {
+    swrCache.seedThreadPreview({
+      tid: h.tid,
+      fid: h.fid || undefined,
+      fname: h.fname || undefined,
+      title: h.title || undefined,
+      author_name: h.author_name || undefined,
+    });
     onclose();
     workspace.openThread({
       tid: h.tid,

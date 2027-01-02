@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
   import ArrowLeft from 'lucide-svelte/icons/arrow-left';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import LoaderCircle from 'lucide-svelte/icons/loader-circle';
   import Search from 'lucide-svelte/icons/search';
@@ -268,6 +269,7 @@
     {@render navButton('返回', ArrowLeft, () => void workspace.back(), 'topic-back-btn')}
     <span class="min-w-0 flex-1 truncate text-base font-semibold text-white transition-opacity {scrolled ? '' : 'opacity-0'}" aria-hidden="true">#{name}#</span>
     {@render navButton('搜索这个话题', Search, openSearch, 'topic-search-btn')}
+    {@render navButton('打开 AI 助手', Sparkles, () => (ui.assistantOpen = !ui.assistantOpen), 'topic-assistant-btn')}
   </nav>
 
   <header class="relative overflow-hidden bg-[linear-gradient(135deg,#7a3a1a_0%,#4a2212_52%,#24120b_100%)] text-white">

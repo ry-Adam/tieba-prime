@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { uniqueKey } from '$lib/utils/dedupe';
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
@@ -263,7 +264,15 @@
     <div class="flex flex-col gap-4">
       <div class="grid gap-3 md:grid-cols-2">
         <Field label="名称"><input class="field" bind:value={item.name} placeholder="例如：去掉零宽字符" /></Field>
-        <Field label="什么时候清洗"><select class="field" value={item.stage} onchange={(e) => (item.stage = e.currentTarget.value as TextCleanerStage)}>{#each STAGES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}</select></Field>
+        <Field label="什么时候清洗">
+          <Select
+            class="w-full"
+            title="什么时候清洗"
+            value={item.stage}
+            options={STAGES}
+            onchange={(v) => (item.stage = v as TextCleanerStage)}
+          />
+        </Field>
       </div>
       <Field label="查找"><input class="field font-mono" bind:value={item.pattern} spellcheck="false" /></Field>
       <Field label="替换成"><input class="field font-mono" bind:value={item.replacement} spellcheck="false" placeholder="留空表示删除" /></Field>

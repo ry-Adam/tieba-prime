@@ -645,6 +645,9 @@ pub async fn get_me_profile(
                 is_target_bawu: true,
                 is_blocked: false,
                 block_days_left: None,
+                block_total_days: None,
+                block_end_time: None,
+                block_remaining_secs: None,
                 loop_ban_task_id: None,
                 is_whitelisted: false,
             })

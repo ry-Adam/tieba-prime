@@ -1,11 +1,14 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import Download from 'lucide-svelte/icons/download';
+  import MoreHorizontal from 'lucide-svelte/icons/more-horizontal';
   import Plus from 'lucide-svelte/icons/plus';
   import Search from 'lucide-svelte/icons/search';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import Upload from 'lucide-svelte/icons/upload';
+  import { openMenu } from '../ui/Menu.svelte';
   import type {
     LoreFuzzyMode,
     RpLoreEntry,
@@ -312,6 +315,35 @@
     if (!file || !onImportPack) return;
     await onImportPack(file);
   }
+  function openPackActions(e: MouseEvent) {
+    if (!selectedPackId) return;
+    const packId = selectedPackId;
+    const pack = activePack;
+    const items = [];
+    if (onExportPack) {
+      items.push({
+        label: '导出世界书 JSON',
+        icon: Download,
+        disabled: busy,
+        run: () => void onExportPack(packId),
+      });
+    }
+    if (onDeletePack) {
+      items.push({
+        label: '删除此世界书',
+        hint: pack?.is_builtin ? '内置不可删' : undefined,
+        icon: Trash2,
+        danger: true,
+        separated: items.length > 0,
+        disabled: busy || !pack || pack.is_builtin,
+        run: () => {
+          if (pack) void onDeletePack(pack.id);
+        },
+      });
+    }
+    if (items.length === 0) return;
+    openMenu(e, items, { header: pack?.name || '世界书操作' });
+  }
 </script>
 
 <div class="space-y-3" data-testid="lore-pack-browser">
@@ -323,59 +355,79 @@
     onchange={handleFilePick}
   />
 
-  <section class="rounded-xl border border-line bg-surface">
-    <div class="flex flex-wrap items-center gap-2 p-2.5">
-      <div class="min-w-36 flex-1">
-        <SearchableSelect
-          options={packOptions}
-          value={selectedPackId ?? ''}
-          placeholder="选择世界书"
-          searchPlaceholder="搜索世界书…"
-          emptyText="暂无世界书"
-          onchange={(id) => (selectedPackId = id)}
-        />
-      </div>
-      <div class="flex items-center gap-1">
-        {#if onCreatePack}
-          <button type="button" class="btn min-h-[38px] gap-1 px-2 text-xs" disabled={busy}
-            onclick={() => (creatingPack = !creatingPack)}><Plus size={12} />新建</button>
-        {/if}
-        {#if onImportPack}
-          <button type="button" class="btn min-h-[38px] gap-1 px-2 text-xs" disabled={busy}
-            onclick={() => fileInputEl?.click()}><Upload size={12} />导入</button>
-        {/if}
-        {#if onExportPack}
-          <button type="button" class="btn btn-quiet btn-icon size-[38px]" title="导出" aria-label="导出世界书"
-            disabled={busy || !selectedPackId} onclick={() => selectedPackId && void onExportPack(selectedPackId)}><Download size={15} /></button>
-        {/if}
-        {#if onDeletePack}
-          <button type="button" class="btn btn-quiet btn-icon size-[38px] text-danger-text" title="删除" aria-label="删除世界书"
-            disabled={busy || !activePack || activePack.is_builtin}
-            onclick={() => activePack && void onDeletePack(activePack.id)}><Trash2 size={15} /></button>
-        {/if}
-      </div>
+  <!-- 顶部集合栏：切换 / 新建 / 导入（与角色卡、预设完全统一） -->
+  <div class="flex items-center gap-1.5">
+    <div class="min-w-0 flex-1">
+      <SearchableSelect
+        options={packOptions}
+        value={selectedPackId ?? ''}
+        placeholder="选择世界书"
+        searchPlaceholder="搜索世界书…"
+        emptyText="暂无世界书"
+        onchange={(id) => (selectedPackId = id)}
+      />
     </div>
+    {#if onCreatePack}
+      <button
+        type="button"
+        class="btn h-10 shrink-0 gap-1 rounded-xl px-2.5 text-xs font-medium"
+        disabled={busy}
+        onclick={() => (creatingPack = !creatingPack)}
+      ><Plus size={14} />新建</button>
+    {/if}
+    {#if onImportPack}
+      <button
+        type="button"
+        class="btn h-10 shrink-0 gap-1 rounded-xl border-accent/30 bg-accent-soft/75 px-2.5 text-xs font-medium text-accent-text hover:bg-accent-soft"
+        disabled={busy}
+        onclick={() => fileInputEl?.click()}
+      ><Upload size={14} />导入</button>
+    {/if}
+  </div>
 
-    {#if creatingPack}
-      <form
-        class="flex items-center gap-1.5 border-b border-line bg-sunken/40 px-2.5 py-2"
-        onsubmit={(e) => {
-          e.preventDefault();
-          void submitNewPack();
-        }}
-      >
-        <input
-          class="field h-7 min-w-0 flex-1 px-2 text-xs"
-          bind:value={newPackName}
-          placeholder="输入世界书名称"
-        />
-        <button type="submit" class="btn btn-primary h-7 px-2.5 text-xs" disabled={busy || !newPackName.trim()}>创建</button>
-        <button type="button" class="btn btn-quiet h-7 px-2 text-xs" onclick={() => (creatingPack = false)}>取消</button>
-      </form>
+  {#if creatingPack}
+    <form
+      class="flex items-center gap-1.5 rounded-2xl border border-line bg-surface p-2.5"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void submitNewPack();
+      }}
+    >
+      <input
+        class="field h-8 min-w-0 flex-1 rounded-xl px-2.5 text-xs"
+        bind:value={newPackName}
+        placeholder="输入世界书名称"
+      />
+      <button type="submit" class="btn btn-primary h-8 rounded-xl px-3 text-xs" disabled={busy || !newPackName.trim()}>创建</button>
+      <button type="button" class="btn btn-quiet h-8 rounded-xl px-2 text-xs" onclick={() => (creatingPack = false)}>取消</button>
+    </form>
+  {/if}
+
+  <section class="overflow-hidden rounded-2xl border border-line bg-surface">
+    {#if activePack}
+      <div class="flex items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <span class="truncate text-xs font-semibold text-ink">{activePack.name}</span>
+          <span class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink-2 tabular-nums">{packEntries.length} 条</span>
+          {#if activePack.is_builtin}
+            <span class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-[11px] text-ink-3">内置</span>
+          {/if}
+        </div>
+        {#if onExportPack || onDeletePack}
+          <button
+            type="button"
+            class="btn btn-quiet h-8 w-8 shrink-0 rounded-lg p-0 text-ink-2 hover:text-ink"
+            aria-label="世界书更多操作"
+            title="导出与删除"
+            disabled={busy || !selectedPackId}
+            onclick={openPackActions}
+          ><MoreHorizontal size={16} /></button>
+        {/if}
+      </div>
     {/if}
 
     {#if selectedPackId && showMountCheckboxes && onToggleMountPack}
-      <div class="flex items-center justify-between gap-2 border-t border-line px-3 py-1 text-xs text-ink-2">
+      <div class="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2 text-xs text-ink-2">
         <span>挂载到当前对话</span>
         <Switch label="挂载到当前对话" checked={mountedPackIds.includes(selectedPackId)} disabled={busy}
           onchange={(mounted) => selectedPackId && onToggleMountPack(selectedPackId, mounted)} />
@@ -383,7 +435,7 @@
     {/if}
 
     {#if activePack && onUpdatePack}
-      <div class="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken/35 px-2.5 py-2" data-testid="lore-pack-fuzzy-settings">
+      <div class="flex flex-wrap items-center gap-1.5 border-b border-line bg-sunken/35 px-3 py-2" data-testid="lore-pack-fuzzy-settings">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="shrink-0 text-[11px] font-medium text-ink-2">🟣 模糊触发</span>
           <div class="inline-flex rounded-lg border border-line bg-surface p-0.5 text-[11px]" role="group" aria-label="模糊触发模式">
@@ -628,15 +680,13 @@
         <div class="grid gap-2 sm:grid-cols-[110px_1fr]">
           <label class="block text-[11px] text-ink-2">
             <span class="mb-1 block">次关键词逻辑</span>
-            <select
-              class="field h-8 px-2 text-xs"
+            <Select
+              class="h-8 w-full px-2 text-xs"
+              title="次关键词逻辑"
               value={item.secondary_logic}
-              onchange={(e) => (item.secondary_logic = e.currentTarget.value as RpLoreSecondaryLogic)}
-            >
-              {#each ['and_any', 'and_all', 'not_any', 'not_all'] as const as logic (logic)}
-                <option value={logic}>{formatSecondaryLogic(logic)}</option>
-              {/each}
-            </select>
+              options={(['and_any', 'and_all', 'not_any', 'not_all'] as const).map((logic) => ({ value: logic, label: formatSecondaryLogic(logic) }))}
+              onchange={(v) => (item.secondary_logic = v as RpLoreSecondaryLogic)}
+            />
           </label>
           <label class="block text-[11px] text-ink-2">
             <span class="mb-1 block">次关键词（可选）</span>
@@ -666,11 +716,15 @@
       <legend class="px-1 text-xs font-medium text-ink">注入位置</legend>
       <label class="block text-[11px] text-ink-2">
         <span class="mb-1 block">位置</span>
-        <select class="field h-8 px-2 text-xs" bind:value={item.position}>
-          {#each ['before_char', 'after_char', 'an_top', 'an_bottom', 'at_depth'] satisfies RpLorePosition[] as position (position)}
-            <option value={position}>{position === 'at_depth' ? '对话深度 @D' : formatLorePosition(position)}</option>
-          {/each}
-        </select>
+        <Select
+          class="h-8 w-full px-2 text-xs"
+          title="注入位置"
+          bind:value={item.position}
+          options={(['before_char', 'after_char', 'an_top', 'an_bottom', 'at_depth'] satisfies RpLorePosition[]).map((position) => ({
+            value: position,
+            label: position === 'at_depth' ? '对话深度 @D' : formatLorePosition(position),
+          }))}
+        />
       </label>
       {#if item.position === 'at_depth'}
         <label class="block text-[11px] text-ink-2">
@@ -679,11 +733,12 @@
         </label>
         <label class="block text-[11px] text-ink-2">
           <span class="mb-1 block">注入角色</span>
-          <select class="field h-8 px-2 text-xs" bind:value={item.role}>
-            <option value="system">系统</option>
-            <option value="user">用户</option>
-            <option value="assistant">助手</option>
-          </select>
+          <Select
+            class="h-8 w-full px-2 text-xs"
+            title="注入角色"
+            bind:value={item.role}
+            options={[{ value: 'system', label: '系统' }, { value: 'user', label: '用户' }, { value: 'assistant', label: '助手' }]}
+          />
         </label>
       {/if}
       <label class="block text-[11px] text-ink-2">

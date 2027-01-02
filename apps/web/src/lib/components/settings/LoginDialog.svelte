@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Eye from 'lucide-svelte/icons/eye';
   import EyeOff from 'lucide-svelte/icons/eye-off';
   import Globe from 'lucide-svelte/icons/globe';
@@ -247,9 +248,12 @@
         </div>
 
         <Field label="账号用途" hint={accountRole[role].hint}>
-          <select class="field" bind:value={role}>
-            {#each ROLES as [value, info] (value)}<option {value}>{info.label}</option>{/each}
-          </select>
+          <Select
+            class="w-full"
+            title="选择账号用途"
+            bind:value={role}
+            options={ROLES.map(([value, info]) => ({ value, label: info.label }))}
+          />
         </Field>
       </div>
     {:else}
@@ -351,9 +355,12 @@
         <div class="grid grid-cols-2 gap-3">
           <Field label="备注名"><input class="field" bind:value={label} placeholder="选填" /></Field>
           <Field label="用途" hint={accountRole[role].hint}>
-            <select class="field" bind:value={role}>
-              {#each ROLES as [value, info] (value)}<option {value}>{info.label}</option>{/each}
-            </select>
+            <Select
+              class="w-full"
+              title="选择账号用途"
+              bind:value={role}
+              options={ROLES.map(([value, info]) => ({ value, label: info.label }))}
+            />
           </Field>
         </div>
 

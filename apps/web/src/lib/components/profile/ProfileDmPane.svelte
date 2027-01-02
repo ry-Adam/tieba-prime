@@ -1,5 +1,7 @@
 <script lang="ts">
   import ArrowLeft from 'lucide-svelte/icons/arrow-left';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
+  import { ui } from '$lib/stores/ui.svelte';
   import MessageCircle from 'lucide-svelte/icons/message-circle';
   import Send from 'lucide-svelte/icons/send';
   import type { PrivateMessageItem } from '$lib/types';
@@ -65,6 +67,16 @@
     <button type="button" class={iconButton} aria-label="返回主页" onclick={onClose}><ArrowLeft size={20} /></button>
     <Avatar src={avatarUrl} name={shownName} size={28} />
     <span class="ml-1 min-w-0 flex-1 truncate text-sm font-semibold text-ink">{shownName}</span>
+    <button
+      type="button"
+      class="{iconButton} {ui.assistantOpen ? 'bg-accent-soft text-accent-text' : ''}"
+      aria-label="打开 AI 助手"
+      title="打开 AI 助手"
+      data-testid="profile-dm-assistant-btn"
+      onclick={() => (ui.assistantOpen = !ui.assistantOpen)}
+    >
+      <Sparkles size={19} />
+    </button>
   </header>
   <PullToRefresh bind:scroller={chatScroll} class="scroll-y min-h-0 flex-1 space-y-3 bg-bg p-4" onRefresh={() => onLoadChat()}>
     {#if chatNotice}<p class="rounded-lg bg-sunken px-3 py-2 text-xs text-ink-2">{chatNotice}</p>{/if}

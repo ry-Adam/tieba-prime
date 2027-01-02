@@ -478,7 +478,11 @@
                     class="inline font-medium text-ink-2 hover:text-accent-text disabled:cursor-default disabled:hover:text-ink-2"
                     data-inline-link
                     disabled={!to}
-                    onclick={() => to && ui.openProfile(to)}>{replyToLabel}</button
+                    onclick={() => {
+                      if (!to) return;
+                      data.seedUser({ portrait: to, nick_name: comment.reply_to_name ?? undefined });
+                      ui.openProfile(to);
+                    }}>{replyToLabel}</button
                   ><span class="text-ink-3">：</span>{:else}<span class="text-ink-3">：</span>{/if}<span class="read text-ink"><RichText text={stripReplyPrefix(comment.content, comment.reply_to_name)} /></span>{#if pendingIds[comment.cid]}<span class="ml-1.5 text-[11px] text-ink-3">发送中…</span>{/if}
               </div>
               <button

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import ChevronDown from 'lucide-svelte/icons/chevron-down';
   import Radar from 'lucide-svelte/icons/radar';
   import Search from 'lucide-svelte/icons/search';
@@ -165,16 +166,13 @@
       />
     </div>
     {#if timelineForums.length > 1}
-      <select
-        class="field w-auto max-w-32"
+      <Select
+        class="w-auto min-w-28 max-w-36"
         bind:value={selectedForum}
-        aria-label="按贴吧筛选时间轴"
-      >
-        <option value="">全部贴吧</option>
-        {#each timelineForums as fname, __i (uniqueKey(fname, __i))}
-          <option value={fname}>{forumTitle(fname)}</option>
-        {/each}
-      </select>
+        ariaLabel="按贴吧筛选时间轴"
+        title="按贴吧筛选时间轴"
+        options={[{ value: '', label: '全部贴吧' }, ...timelineForums.map((fname) => ({ value: fname, label: forumTitle(fname) }))]}
+      />
     {/if}
   </div>
 

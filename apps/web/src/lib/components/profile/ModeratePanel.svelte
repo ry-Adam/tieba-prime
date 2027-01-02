@@ -10,6 +10,7 @@
   import { displayName, forumTitle } from '$lib/utils/format';
   import { workspace } from '$lib/stores/workspace.svelte';
   import { bawuRole, MAX_BAN_DAYS, type Tone } from '$lib/utils/labels';
+  import { formatBlockDetailLine, formatBlockRemaining } from './profile-helpers';
   import Avatar from '../ui/Avatar.svelte';
   import Badge from '../ui/Badge.svelte';
   import BanReasonField from '../ui/BanReasonField.svelte';
@@ -92,7 +93,8 @@
   function states(status: UserForumStatus): Array<{ label: string; tone: Tone }> {
     const list: Array<{ label: string; tone: Tone }> = [];
     if (status.is_blocked) {
-      list.push({ label: status.block_days_left ? `封禁中，剩 ${status.block_days_left} 天` : '封禁中', tone: 'danger' });
+      const rem = formatBlockRemaining(status);
+      list.push({ label: rem ? `封禁中 · ${rem}` : '封禁中', tone: 'danger' });
     }
     if (status.loop_ban_task_id) list.push({ label: '循封中', tone: 'warn' });
     const guard = barrier(status);
@@ -279,6 +281,14 @@
             <div class="-mt-1 flex flex-wrap items-center gap-1.5 pr-4 pb-2.5 pl-11">
               {#each states(status) as state, __i (uniqueKey(state.label, __i))}<Badge tone={state.tone}>{state.label}</Badge>{/each}
             </div>
+            {#if status.is_blocked && formatBlockDetailLine(status)}
+              <p
+                class="mx-4 mb-2.5 ml-11 rounded-lg bg-danger/8 px-2.5 py-1.5 text-[11px] leading-snug text-danger-text tabular-nums"
+                data-testid="moderate-block-remaining"
+              >
+                {formatBlockDetailLine(status)}
+              </p>
+            {/if}
             {#if result && !result.ok}<p class="pr-4 pb-2.5 pl-11 text-xs text-danger-text">{result.message || '操作失败'}</p>{/if}
           </li>
         {/each}

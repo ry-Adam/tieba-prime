@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import CheckCircle2 from 'lucide-svelte/icons/check-circle-2';
@@ -20,6 +21,8 @@
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import Segmented from '$lib/components/ui/Segmented.svelte';
   import State from '$lib/components/ui/State.svelte';
+  import { data } from '$lib/stores/data.svelte';
+  import { swrCache } from '$lib/stores/swr-cache';
   import { ui } from '$lib/stores/ui.svelte';
   import { workspace } from '$lib/stores/workspace.svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
@@ -391,6 +394,11 @@
       ui.toast('该条记录缺少作者标识', 'info');
       return;
     }
+    data.seedUser({
+      portrait: item.author_portrait.trim() || target,
+      nick_name: item.author_name.trim() || undefined,
+      avatar_url: authorAvatar(item.author_portrait) || undefined,
+    });
     ui.openProfile(target);
   }
 
@@ -399,6 +407,15 @@
       ui.toast('该条记录缺少帖子 ID，无法跳转', 'info');
       return;
     }
+    swrCache.seedThreadPreview({
+      tid: item.thread_id,
+      fid,
+      fname,
+      title: item.title || undefined,
+      author_name: item.author_name || undefined,
+      author_portrait: item.author_portrait || undefined,
+      author_avatar: authorAvatar(item.author_portrait) || undefined,
+    });
     workspace.openThread({
       tid: item.thread_id,
       fid,
@@ -527,18 +544,16 @@
         onchange={switchType}
       />
       {#if history}
-        <select
-          class="field h-8 shrink-0 px-2.5 text-xs max-md:h-9"
-          aria-label="历史检索时间范围"
-          data-testid="kw-time-days-select"
-          value={String(timeDays)}
+        <Select
+          class="h-8 shrink-0 px-2.5 text-xs max-md:h-9"
+          ariaLabel="历史检索时间范围"
+          title="历史检索时间范围"
+          testId="kw-time-days-select"
+          value={timeDays}
+          options={TIME_DAYS_OPTIONS}
           disabled={busy}
-          onchange={(e) => switchTimeDays(Number((e.currentTarget as HTMLSelectElement).value) as TimeDays)}
-        >
-          {#each TIME_DAYS_OPTIONS as opt (opt.value)}
-            <option value={String(opt.value)}>{opt.label}</option>
-          {/each}
-        </select>
+          onchange={(v) => switchTimeDays(Number(v) as TimeDays)}
+        />
       {/if}
       <div class="relative flex min-w-0 flex-1 basis-[190px] items-center gap-1.5">
         <div class="relative min-w-0 flex-1">

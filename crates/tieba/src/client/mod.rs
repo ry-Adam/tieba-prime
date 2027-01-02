@@ -375,6 +375,17 @@ impl TiebaGateway for RealTiebaClient {
         self.get_blocks_impl(b, s, fid, p).await
     }
 
+    async fn search_blocks(
+        &self,
+        b: &str,
+        s: Option<&str>,
+        fid: i64,
+        word: &str,
+        p: u32,
+    ) -> Result<Vec<BanListEntry>> {
+        Ok(self.blocks_page_with_word(b, s, fid, word, p).await?.items)
+    }
+
     async fn del_thread(&self, b: &str, s: Option<&str>, fid: i64, tid: i64) -> Result<()> {
         self.del_thread_impl(b, s, fid, tid).await
     }

@@ -8,6 +8,7 @@ import type {
   AssistantConfig,
   AssistantMemoryCategory,
   AssistantMemoryItem,
+  AssistantReplyLength,
   AssistantSessionSummary,
   AssistantToolStep,
   AssistantUserProfile,
@@ -210,11 +211,45 @@ class AssistantStore {
   /** 告诉助手用户正在看什么 */
   async #context(): Promise<{ [key: string]: JsonValue }> {
     const tab = workspace.active;
+    const profile = ui.profileQuery !== null ? ui.activeProfile : null;
+    if (profile) {
+      const context: { [key: string]: JsonValue } = {
+        page: 'user_profile',
+        title: profile.display_name,
+        profile: {
+          query: profile.query,
+          portrait: profile.portrait,
+          ...(profile.user_id ? { user_id: profile.user_id } : {}),
+          ...(profile.user_name ? { user_name: profile.user_name } : {}),
+          ...(profile.nick_name ? { nick_name: profile.nick_name } : {}),
+          display_name: profile.display_name,
+          ...(profile.tb_age ? { tb_age: profile.tb_age } : {}),
+          ...(profile.ip_location ? { ip_location: profile.ip_location } : {}),
+          is_self: profile.is_self,
+        },
+      };
+      if (tab.kind === 'forum') Object.assign(context, { fid: tab.fid, fname: data.forum(tab.fid)?.fname ?? tab.title });
+      if (tab.kind === 'thread') Object.assign(context, { tid: tab.tid, fid: tab.fid ?? null });
+      return context;
+    }
     if (tab.kind === 'web') return { page: 'web', ...(await this.#webContext(tab)) };
     const context: { [key: string]: JsonValue } = { page: tab.kind, title: tab.title };
     if (tab.kind === 'forum') Object.assign(context, { fid: tab.fid, fname: data.forum(tab.fid)?.fname ?? tab.title });
     if (tab.kind === 'thread') Object.assign(context, { tid: tab.tid, fid: tab.fid ?? null });
-    if (tab.kind === 'page') context.page = tab.page;
+    if (tab.kind === 'page') {
+      context.page = tab.page;
+      if (tab.page === 'mine') {
+        const me = data.defaultAccount;
+        if (me) {
+          context.current_account = {
+            portrait: me.portrait ?? '',
+            ...(me.user_name ? { user_name: me.user_name } : {}),
+            ...(me.nick_name ? { nick_name: me.nick_name } : {}),
+            display_name: me.nick_name || me.user_name || me.label || '当前登录账号',
+          };
+        }
+      }
+    }
     return context;
   }
 
@@ -584,18 +619,43 @@ class AssistantStore {
     if (this.memorySettingsBusy) return;
     this.memorySettingsBusy = true;
     try {
-      const current = this.assistantConfig ?? (await api.assistantConfig());
+      const current = this.assistantConfig ?? data.assistant.value ?? (await api.assistantConfig());
       const next: AssistantConfig = {
         ...current,
         memory_enabled: patch.memory_enabled ?? current.memory_enabled ?? true,
         cross_chat_recall_enabled: patch.cross_chat_recall_enabled ?? current.cross_chat_recall_enabled ?? true,
       };
-      this.assistantConfig = await api.saveAssistantConfig(next);
+      const saved = await api.saveAssistantConfig(next);
+      this.assistantConfig = saved;
+      data.assistant.value = saved;
       ui.toast('设置已保存', 'success');
     } catch (e) {
       ui.toast(errorText(e), 'danger');
     } finally {
       this.memorySettingsBusy = false;
+    }
+  }
+
+  get replyLength(): AssistantReplyLength {
+    return this.assistantConfig?.reply_length ?? data.assistant.value?.reply_length ?? 'short';
+  }
+
+  async setReplyLength(replyLength: AssistantReplyLength) {
+    if (this.replyLength === replyLength) return;
+    const prevAssistant = this.assistantConfig;
+    const prevData = data.assistant.value;
+    try {
+      const current = this.assistantConfig ?? data.assistant.value ?? (await api.assistantConfig());
+      const next: AssistantConfig = { ...current, reply_length: replyLength };
+      this.assistantConfig = next;
+      if (data.assistant.value) data.assistant.value = next;
+      const saved = await api.saveAssistantConfig(next);
+      this.assistantConfig = saved;
+      data.assistant.value = saved;
+    } catch (e) {
+      this.assistantConfig = prevAssistant;
+      data.assistant.value = prevData;
+      ui.toast(errorText(e), 'danger');
     }
   }
 

@@ -15,6 +15,8 @@ pub(crate) struct W1cMockGateway {
     pub follow_forums: std::sync::Mutex<Vec<Forum>>,
     /// `lookup_user_portrait` 收到过的 uid；uid 666 固定返回错误
     pub portrait_lookups: std::sync::Mutex<Vec<i64>>,
+    pub search_blocks_entries: std::sync::Mutex<Vec<BanListEntry>>,
+    pub search_blocks_words: std::sync::Mutex<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -181,6 +183,20 @@ impl TiebaGateway for W1cMockGateway {
         _p: u32,
     ) -> tieba_prime_tieba::Result<Vec<BanListEntry>> {
         Ok(vec![])
+    }
+    async fn search_blocks(
+        &self,
+        _b: &str,
+        _s: Option<&str>,
+        _fid: i64,
+        word: &str,
+        _p: u32,
+    ) -> tieba_prime_tieba::Result<Vec<BanListEntry>> {
+        self.search_blocks_words
+            .lock()
+            .unwrap()
+            .push(word.to_string());
+        Ok(self.search_blocks_entries.lock().unwrap().clone())
     }
     async fn del_thread(
         &self,

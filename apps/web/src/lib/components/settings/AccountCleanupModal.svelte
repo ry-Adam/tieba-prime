@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import { uniqueKey } from '$lib/utils/dedupe';
   import { api, errorText } from '$lib/api';
@@ -154,11 +155,13 @@
         ]}
       />
       {#if accounts.length > 1}
-        <select class="field h-8 w-auto min-w-32 text-xs max-md:min-h-9 pointer-coarse:min-h-9" bind:value={selectedId} aria-label="选择账号">
-          {#each accounts as acc, __i (uniqueKey(acc.id, __i))}
-            <option value={acc.id}>{acc.label || displayName(acc)}</option>
-          {/each}
-        </select>
+        <Select
+          class="h-8 w-auto min-w-32 text-xs max-md:min-h-9 pointer-coarse:min-h-9"
+          bind:value={selectedId}
+          ariaLabel="选择账号"
+          title="选择账号"
+          options={accounts.map((acc) => ({ value: acc.id, label: acc.label || displayName(acc) }))}
+        />
       {/if}
     </div>
 

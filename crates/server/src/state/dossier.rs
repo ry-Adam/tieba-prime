@@ -151,6 +151,8 @@ impl AppState {
             .collect();
         let target_portrait = card.portrait.clone();
         let target_user_id = card.user_id;
+        let target_user_name = card.user_name.clone();
+        let target_nick_name = card.nick_name.clone();
         let now_ts = Utc::now().timestamp();
         // 按贴吧归属账号优先准备查询凭据（含最大封禁天数），缺省回退当前调用账号
         let mut account_creds: HashMap<String, (String, Option<String>, u32)> = HashMap::new();
@@ -171,6 +173,8 @@ impl AppState {
             let fallback_stoken = stoken.clone();
             let creds_map = account_creds.clone();
             let target_portrait = target_portrait.clone();
+            let target_user_name = target_user_name.clone();
+            let target_nick_name = target_nick_name.clone();
             let loop_task_id = loop_bans
                 .iter()
                 .find(|t| {
@@ -193,20 +197,26 @@ impl AppState {
                         default_acc_max,
                     ),
                 };
-                let (bawu_res, blocks_res) = tokio::join!(
+                let (bawu_res, block_entry) = tokio::join!(
                     self.tieba.get_bawu_info(f.fid),
-                    self.tieba.get_blocks(used_bduss, used_stoken, f.fid, 1),
+                    self.find_user_block_entry(
+                        used_bduss,
+                        used_stoken,
+                        f.fid,
+                        target_user_id,
+                        &target_portrait,
+                        &target_user_name,
+                        &target_nick_name,
+                    ),
                 );
                 let bawu_members = bawu_res.unwrap_or_default();
                 let is_target_bawu = bawu_members.iter().any(|m| {
                     m.portrait == target_portrait
                         || (target_user_id > 0 && m.user_id == target_user_id)
                 });
-                let blocks = blocks_res.unwrap_or_default();
-                let block_entry = blocks.iter().find(|b| {
-                    b.portrait == target_portrait
-                        || (target_user_id > 0 && b.user_id == target_user_id)
-                });
+                let block_info = block_entry
+                    .as_ref()
+                    .map(|b| tieba_prime_tieba::remaining_block_info(b, now_ts));
                 UserForumStatus {
                     fid: f.fid,
                     fname: f.fname,
@@ -218,8 +228,10 @@ impl AppState {
                     max_block_days: used_max_days,
                     is_target_bawu,
                     is_blocked: block_entry.is_some(),
-                    block_days_left: block_entry
-                        .and_then(|b| remaining_block_days(b, now_ts)),
+                    block_days_left: block_info.and_then(|i| i.days_left),
+                    block_total_days: block_info.and_then(|i| i.total_days),
+                    block_end_time: block_info.and_then(|i| i.end_time),
+                    block_remaining_secs: block_info.and_then(|i| i.remaining_secs),
                     loop_ban_task_id: loop_task_id,
                     is_whitelisted,
                 }
@@ -394,6 +406,7 @@ impl AppState {
         let now_ts = Utc::now().timestamp();
         let target_portrait = card.portrait.clone();
         let target_name = card.user_name.clone();
+        let target_nick = card.nick_name.clone();
         let target_uid = card.user_id;
         let statuses: Vec<UserModForumStatus> = futures_util::stream::iter(managed_forums.into_iter().map(|f| {
             let tieba = self.tieba.clone();
@@ -405,14 +418,24 @@ impl AppState {
                 .unwrap_or_else(|| (bduss.clone(), stoken.clone(), 10));
             let tp = target_portrait.clone();
             let tn = target_name.clone();
+            let tnn = target_nick.clone();
             let loop_task_id = loop_bans
                 .iter()
                 .find(|t| t.fid == f.fid && t.portrait == tp && t.status == LoopBanStatus::Active)
                 .map(|t| t.id.clone());
             async move {
-                let (bawu_res, blocks_res) = tokio::join!(
+                let (bawu_res, block_entry) = tokio::join!(
                     tieba.get_bawu_info(f.fid),
-                    tieba.get_blocks(&fb_bduss, fb_stoken.as_deref(), f.fid, 1),
+                    Self::find_user_block_entry_with(
+                        tieba.as_ref(),
+                        &fb_bduss,
+                        fb_stoken.as_deref(),
+                        f.fid,
+                        target_uid,
+                        &tp,
+                        &tn,
+                        &tnn,
+                    ),
                 );
                 let is_target_bawu = bawu_res.ok().is_some_and(|list| {
                     list.iter().any(|m| {
@@ -420,12 +443,9 @@ impl AppState {
                             || (target_uid > 0 && m.user_id == target_uid)
                     })
                 });
-                let block_entry = blocks_res.ok().and_then(|entries| {
-                    entries.into_iter().find(|b| {
-                        (!tp.is_empty() && b.portrait == tp)
-                            || (!tn.is_empty() && b.user_name == tn)
-                    })
-                });
+                let block_info = block_entry
+                    .as_ref()
+                    .map(|b| tieba_prime_tieba::remaining_block_info(b, now_ts));
                 UserModForumStatus {
                     fid: f.fid,
                     fname: f.fname,
@@ -437,9 +457,10 @@ impl AppState {
                     max_block_days,
                     is_target_bawu,
                     is_blocked: block_entry.is_some(),
-                    block_days_left: block_entry
-                        .as_ref()
-                        .and_then(|b| remaining_block_days(b, now_ts)),
+                    block_days_left: block_info.and_then(|i| i.days_left),
+                    block_total_days: block_info.and_then(|i| i.total_days),
+                    block_end_time: block_info.and_then(|i| i.end_time),
+                    block_remaining_secs: block_info.and_then(|i| i.remaining_secs),
                     loop_ban_task_id: loop_task_id,
                     is_whitelisted,
                 }
@@ -452,6 +473,103 @@ impl AppState {
             portrait: card.portrait,
             managed_forum_statuses: statuses,
         })
+    }
+
+    pub(crate) fn ban_entry_matches_user(
+        entry: &tieba_prime_domain::BanListEntry,
+        target_uid: i64,
+        target_portrait: &str,
+        target_user_name: &str,
+        target_nick_name: &str,
+    ) -> bool {
+        if target_uid > 0 && entry.user_id > 0 && entry.user_id == target_uid {
+            return true;
+        }
+        let tp = tieba_prime_tieba::clean_portrait(target_portrait);
+        let ep = tieba_prime_tieba::clean_portrait(&entry.portrait);
+        if !tp.is_empty() && !ep.is_empty() && ep == tp {
+            return true;
+        }
+        let tun = target_user_name.trim();
+        if !tun.is_empty() && entry.user_name.trim() == tun {
+            return true;
+        }
+        let tnn = target_nick_name.trim();
+        !tnn.is_empty() && (entry.nick_name.trim() == tnn || entry.user_name.trim() == tnn)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn find_user_block_entry(
+        &self,
+        bduss: &str,
+        stoken: Option<&str>,
+        fid: i64,
+        target_uid: i64,
+        target_portrait: &str,
+        target_user_name: &str,
+        target_nick_name: &str,
+    ) -> Option<tieba_prime_domain::BanListEntry> {
+        Self::find_user_block_entry_with(
+            self.tieba.as_ref(),
+            bduss,
+            stoken,
+            fid,
+            target_uid,
+            target_portrait,
+            target_user_name,
+            target_nick_name,
+        )
+        .await
+    }
+
+    /// 查询目标用户在指定贴吧的实时封禁条目：
+    /// 1) 优先用百度 `/mo/q/bawublock?word=` 按用户名/昵称精准搜索，避免仅看第 1 页（20 条）漏掉较早封禁；
+    /// 2) 若关键词未命中或目标无可用关键词，再回查第 1 页兜底；
+    /// 3) 统一按 `user_id` / `portrait` / `user_name` / `nick_name` 四重匹配，防止网页端不带 `portrait` 或隐藏 `user_name` 误判“正常”。
+    #[allow(clippy::too_many_arguments)]
+    async fn find_user_block_entry_with(
+        tieba: &dyn tieba_prime_tieba::TiebaGateway,
+        bduss: &str,
+        stoken: Option<&str>,
+        fid: i64,
+        target_uid: i64,
+        target_portrait: &str,
+        target_user_name: &str,
+        target_nick_name: &str,
+    ) -> Option<tieba_prime_domain::BanListEntry> {
+        let mut keywords: Vec<&str> = Vec::with_capacity(2);
+        for raw in [target_user_name.trim(), target_nick_name.trim()] {
+            if !raw.is_empty() && !raw.starts_with("tb.1.") && !keywords.contains(&raw) {
+                keywords.push(raw);
+            }
+        }
+        for kw in &keywords {
+            if let Ok(entries) = tieba.search_blocks(bduss, stoken, fid, kw, 1).await
+                && let Some(hit) = entries.into_iter().find(|b| {
+                    Self::ban_entry_matches_user(
+                        b,
+                        target_uid,
+                        target_portrait,
+                        target_user_name,
+                        target_nick_name,
+                    )
+                })
+            {
+                return Some(hit);
+            }
+        }
+        if let Ok(entries) = tieba.get_blocks(bduss, stoken, fid, 1).await {
+            return entries.into_iter().find(|b| {
+                Self::ban_entry_matches_user(
+                    b,
+                    target_uid,
+                    target_portrait,
+                    target_user_name,
+                    target_nick_name,
+                )
+            });
+        }
+        None
     }
 
     /// Round 9 性能点 2：按需懒加载用户历史发帖/回复分页。
@@ -1151,5 +1269,74 @@ mod dedup_tests {
         assert!(res.failed_forums.iter().any(|f| f == "不存在的吧"));
         assert_eq!(res.degraded_notes.len(), 2);
     }
-}
 
+    #[test]
+    fn ban_entry_matches_by_uid_or_nickname_when_bawublock_omits_portrait() {
+        let entry = tieba_prime_domain::BanListEntry {
+            user_id: 3096418125,
+            user_name: String::new(),
+            nick_name: "我接下来要说".into(),
+            portrait: String::new(),
+            day: 90,
+            block_time: 1_800_000_000,
+        };
+        // 按 user_id 命中（即便 portrait 和 user_name 都为空）
+        assert!(AppState::ban_entry_matches_user(
+            &entry,
+            3096418125,
+            "tb.1.abcdef?t=123",
+            "",
+            "别的昵称",
+        ));
+        // 按 nick_name 命中（即便 uid 未知且 portrait 为空）
+        assert!(AppState::ban_entry_matches_user(
+            &entry,
+            0,
+            "tb.1.abcdef",
+            "",
+            "我接下来要说",
+        ));
+        // 不匹配无关用户
+        assert!(!AppState::ban_entry_matches_user(
+            &entry,
+            999,
+            "tb.1.other",
+            "other_un",
+            "无关用户",
+        ));
+    }
+
+    #[tokio::test]
+    async fn find_user_block_entry_finds_banned_user_via_search_blocks_beyond_page_one() {
+        let gw = crate::state::test_support::W1cMockGateway::default();
+        gw.search_blocks_entries
+            .lock()
+            .unwrap()
+            .push(tieba_prime_domain::BanListEntry {
+                user_id: 3096418125,
+                user_name: String::new(),
+                nick_name: "我接下来要说".into(),
+                portrait: String::new(),
+                day: 90,
+                block_time: 1_700_000_000,
+            });
+        let found = AppState::find_user_block_entry_with(
+            &gw,
+            "bduss",
+            Some("stoken"),
+            1001,
+            3096418125,
+            "tb.1.target",
+            "",
+            "我接下来要说",
+        )
+        .await;
+        let entry = found.expect("should hit banned user via search_blocks even when page 1 is empty");
+        assert_eq!(entry.user_id, 3096418125);
+        assert_eq!(entry.day, 90);
+        assert_eq!(
+            gw.search_blocks_words.lock().unwrap().as_slice(),
+            &["我接下来要说".to_string()]
+        );
+    }
+}

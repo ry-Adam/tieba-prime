@@ -14,6 +14,7 @@
     emptyText = '无匹配项',
     maxVisible = 50,
     compact = false,
+    shape = 'rounded',
     disabled = false,
     onchange,
     footer,
@@ -25,6 +26,7 @@
     emptyText?: string;
     maxVisible?: number;
     compact?: boolean;
+    shape?: 'rounded' | 'pill';
     disabled?: boolean;
     onchange: (value: string) => void;
     footer?: Snippet<[() => void]>;
@@ -172,7 +174,7 @@
   aria-expanded={open}
   aria-controls={open ? `${id}-list` : undefined}
   {disabled}
-  class="flex w-full min-w-0 items-center gap-2 rounded-full border border-line bg-raised text-left text-xs text-ink shadow-xs transition hover:border-ink-3/40 focus-visible:outline-2 focus-visible:outline-ink-3 disabled:opacity-50 {compact ? 'min-h-[38px] px-2.5' : 'min-h-11 px-3'}"
+  class="flex w-full min-w-0 items-center gap-2 border border-line bg-surface text-left text-xs text-ink shadow-xs transition hover:border-ink-3/40 focus-visible:outline-2 focus-visible:outline-ink-3 disabled:opacity-50 {shape === 'pill' ? 'rounded-full bg-raised' : 'rounded-xl'} {compact ? 'min-h-[38px] px-2.5' : 'min-h-10 px-3'}"
   onclick={() => open ? dismiss() : void show()}
   onkeydown={onTriggerKeydown}
 >

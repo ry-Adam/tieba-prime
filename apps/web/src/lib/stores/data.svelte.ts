@@ -21,6 +21,7 @@ import type {
   UserLocalNote,
 } from '../types';
 import { loadScopedPref, saveScopedPref } from '../utils/storage';
+import { portraitUrl } from '../utils/links';
 import {
   noticeSeenKey,
   type NoticeKey,
@@ -858,12 +859,45 @@ class DataStore {
   }
 
   seedUser(seed: UserSeed): void {
-    if (!seed.portrait) return;
-    this.userSeeds[seed.portrait] = { ...this.userSeeds[seed.portrait], ...seed };
+    const portraitKey = seed.portrait ? seed.portrait.split('?')[0].trim() : '';
+    const userNameKey = seed.user_name?.trim() ?? '';
+    const primaryKey = portraitKey || userNameKey;
+    if (!primaryKey) return;
+
+    const prev =
+      this.userSeeds[primaryKey] ??
+      (portraitKey ? this.userSeeds[portraitKey] : undefined) ??
+      (userNameKey ? this.userSeeds[userNameKey] : undefined);
+
+    const pick = (nextVal?: string | null, prevVal?: string | null): string | undefined => {
+      const cleaned = nextVal?.trim();
+      return cleaned ? cleaned : prevVal?.trim() || undefined;
+    };
+
+    const portrait = portraitKey || prev?.portrait?.split('?')[0].trim() || primaryKey;
+    const merged: UserSeed = {
+      portrait,
+      nick_name: pick(seed.nick_name, prev?.nick_name),
+      user_name: pick(seed.user_name, prev?.user_name),
+      avatar_url:
+        pick(seed.avatar_url, prev?.avatar_url) ||
+        (/^tb\.1\./i.test(portrait) ? portraitUrl(portrait) : undefined),
+      ip_location: pick(seed.ip_location, prev?.ip_location),
+      level: seed.level ?? prev?.level,
+      is_bawu: seed.is_bawu ?? prev?.is_bawu,
+      local_note: seed.local_note !== undefined ? seed.local_note : prev?.local_note,
+    };
+
+    this.userSeeds[primaryKey] = merged;
+    if (portraitKey && portraitKey !== primaryKey) this.userSeeds[portraitKey] = merged;
+    if (userNameKey && userNameKey !== primaryKey) this.userSeeds[userNameKey] = merged;
   }
 
   getUserSeed(id: string): UserSeed | null {
-    return this.userSeeds[id] ?? null;
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    const plain = trimmed.split('?')[0].trim();
+    return this.userSeeds[plain] ?? this.userSeeds[trimmed] ?? null;
   }
 
   seedForum(seed: ForumSeed): void {

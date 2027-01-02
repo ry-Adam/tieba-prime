@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import ChevronLeft from 'lucide-svelte/icons/chevron-left';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import { openForumByName, openWebUrl } from '$lib/actions';
   import { api, errorText } from '$lib/api';
   import { webSpaceOf } from '$lib/desktop-bridge';
@@ -19,6 +20,7 @@
   } from '$lib/types';
   import { dedupeBy } from '$lib/utils/dedupe';
   import { countText, displayName, forumTitle } from '$lib/utils/format';
+  import { portraitUrl } from '$lib/utils/links';
   import { scrollFade } from '$lib/utils/scroll-fade';
   import { openMenu } from '../ui/Menu.svelte';
   import PullToRefresh from '../ui/PullToRefresh.svelte';
@@ -39,6 +41,7 @@
     buildSeedCard,
     filterUserBanLogs,
     iconButton,
+    isRawPortraitQuery,
     isSameAccount,
     plainPortrait,
     resolveProfileInitialTarget,
@@ -82,6 +85,37 @@
   const isSelf = $derived(isSameAccount(account, card, shownCard?.portrait || targetId, targetId));
   const showMod = $derived(!isSelf && data.showModTools && data.managed.length > 0);
   const showManageTab = $derived(!isSelf);
+  $effect(() => {
+    const q = targetId.trim();
+    if (!q) {
+      ui.activeProfile = null;
+      return;
+    }
+    const c = shownCard;
+    const portrait = c?.portrait || seed?.portrait || (q.startsWith('tb.') ? q : '');
+    const userId = c?.user_id || undefined;
+    const userName = c?.user_name || seed?.user_name || undefined;
+    const nickName = c?.nick_name || seed?.nick_name || undefined;
+    const display = shownName || nickName || userName || q;
+    ui.activeProfile = {
+      query: q,
+      portrait,
+      ...(userId && userId > 0 ? { user_id: userId } : {}),
+      ...(userName ? { user_name: userName } : {}),
+      ...(nickName ? { nick_name: nickName } : {}),
+      display_name: display,
+      ...(c?.tb_age ? { tb_age: c.tb_age } : {}),
+      ...(shownIp ? { ip_location: shownIp } : {}),
+      is_self: isSelf,
+    };
+  });
+
+  $effect(() => {
+    return () => {
+      ui.activeProfile = null;
+    };
+  });
+
   const activeTab = $derived<ProfileTab>(tab === 'mod' && !showManageTab ? 'posts' : tab);
 
   const tabs = $derived<Array<{ value: ProfileTab; label: string; name: string }>>([
@@ -91,7 +125,12 @@
     ...(showManageTab ? [{ value: 'mod' as const, label: '管理', name: '管理' }] : []),
   ]);
 
-  const shownName = $derived(shownCard ? displayName(shownCard) : targetId || '用户档案');
+  const shownName = $derived(
+    shownCard ? displayName(shownCard) : isRawPortraitQuery(targetId) ? '' : targetId || '用户档案',
+  );
+  const fallbackAvatar = $derived(
+    shownCard?.avatar_url || (isRawPortraitQuery(targetId) ? portraitUrl(targetId) : ''),
+  );
   const shownIp = $derived(shownCard?.ip_location || seed?.ip_location || '');
   const shownLevel = $derived(seed?.level ?? 0);
   const note = $derived<UserLocalNote | null>(
@@ -293,6 +332,15 @@
   }
 
   function openSnapshot(item: ContentSnapshot): void {
+    swrCache.seedThreadPreview({
+      tid: item.tid,
+      fid: item.fid || undefined,
+      fname: item.fname || undefined,
+      title: item.title || undefined,
+      author_avatar: fallbackAvatar || undefined,
+      author_name: shownName || undefined,
+      author_portrait: shownCard?.portrait || targetId || undefined,
+    });
     leaveFor(() =>
       workspace.openThread({
         tid: item.tid,
@@ -347,15 +395,13 @@
   function openUser(u: UserSearchItem): void {
     const next = u.portrait || u.user_name;
     if (!next || next === targetId) return;
-    if (u.portrait) {
-      data.seedUser({
-        portrait: u.portrait,
-        nick_name: u.nick_name,
-        user_name: u.user_name,
-        avatar_url: u.avatar_url,
-        ip_location: u.ip_location,
-      });
-    }
+    data.seedUser({
+      portrait: u.portrait || u.user_name,
+      nick_name: u.nick_name,
+      user_name: u.user_name,
+      avatar_url: u.avatar_url,
+      ip_location: u.ip_location,
+    });
     trail = [...trail, { query: targetId, tab: activeTab, relationSubpage }];
     steppingInside = true;
     pendingRelation = null;
@@ -545,6 +591,7 @@
       {shownCard}
       {seed}
       {shownName}
+      {fallbackAvatar}
       {shownIp}
       {shownLevel}
       {isSelf}
@@ -617,7 +664,7 @@
           />
         {:else if activeTab === 'analysis'}
           {#if pageKey}
-            {#key analysisRound}
+            {#key `${pageKey}:${analysisRound}`}
               <div class="space-y-4 p-4">
                 <HistoryAnalysisCard portrait={pageKey} />
                 <DossierPane portrait={pageKey} card={shownCard} onopenSnapshot={openSnapshot} />
@@ -698,7 +745,16 @@
         <h3 class="min-w-0 flex-1 truncate text-center text-sm font-semibold text-ink">
           {relTitle}{#if card && relCount > 0}<span class="ml-1 font-normal text-ink-3 tabular-nums">({countText(relCount)})</span>{/if}
         </h3>
-        <span class="size-9 shrink-0 pointer-coarse:size-11" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="icon-btn shrink-0 {ui.assistantOpen ? 'bg-accent-soft text-accent-text' : ''}"
+          aria-label="打开 AI 助手"
+          title="打开 AI 助手"
+          data-testid="profile-relation-assistant-btn"
+          onclick={() => (ui.assistantOpen = !ui.assistantOpen)}
+        >
+          <Sparkles size={19} />
+        </button>
       </header>
       <PullToRefresh
         class="scroll-y min-h-0 flex-1 pb-[calc(24px+env(safe-area-inset-bottom))]"

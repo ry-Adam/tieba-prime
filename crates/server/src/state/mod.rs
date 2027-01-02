@@ -28,7 +28,7 @@ use tieba_prime_engine::{
 use tieba_prime_tieba::{
     AccountRiskBreaker, CachedTiebaGateway, FixtureTiebaClient, ModeratorCheck,
     PersistedBreakerEntry, RealTiebaClient, TestWriteGuard, TiebaError, TiebaGateway,
-    loop_ban_flag, remaining_block_days, validate_block_request,
+    loop_ban_flag, validate_block_request,
 };
 use tokio::sync::{Mutex, Notify, Semaphore};
 use uuid::Uuid;

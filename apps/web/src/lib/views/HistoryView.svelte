@@ -124,6 +124,13 @@
         : item.last_page > 1
           ? (item.last_page - 1) * FLOORS_PER_PAGE + 1
           : undefined;
+    swrCache.seedThreadPreview({
+      tid: item.tid,
+      fid: item.fid || undefined,
+      fname: item.fname || undefined,
+      title: item.title || undefined,
+      author_name: item.author_name || undefined,
+    });
     workspace.openThread({
       tid: item.tid,
       fid: item.fid || undefined,

@@ -138,6 +138,7 @@ function targetFromResolved(res: ResolvedLinkResponse, rawInput: string): Parsed
 async function routeTarget(target: ParsedTiebaTarget, rawInput: string, allowRemoteResolve: boolean): Promise<boolean> {
   switch (target.kind) {
     case 'thread': {
+      ui.dismissForNavigation();
       workspace.openThread({
         tid: target.tid,
         fid: target.fid,
@@ -148,15 +149,18 @@ async function routeTarget(target: ParsedTiebaTarget, rawInput: string, allowRem
       return true;
     }
     case 'forum': {
+      ui.dismissForNavigation();
       return openForumTarget(target);
     }
     case 'user': {
+      // 打开/替换档案抽屉本身，不收起抽屉
       const query = target.portrait || target.username || target.tiebaUid || target.uid;
       if (!query) return false;
       ui.openProfile(query);
       return true;
     }
     case 'hottopic': {
+      ui.dismissForNavigation();
       if (target.topicName) {
         workspace.openHotTopic({ name: target.topicName, topicId: target.topicId });
         return true;
@@ -169,6 +173,7 @@ async function routeTarget(target: ParsedTiebaTarget, rawInput: string, allowRem
       return true;
     }
     case 'search': {
+      ui.dismissForNavigation();
       if (target.forumName) {
         const known = forumEntryByName(target.forumName);
         data.setSearchForumScope({ fid: known?.fid, fname: known?.fname ?? target.forumName });

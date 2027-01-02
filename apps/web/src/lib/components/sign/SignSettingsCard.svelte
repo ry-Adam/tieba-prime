@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { api, errorText } from '$lib/api';
   import { uniqueKey } from '$lib/utils/dedupe';
   import InfoTip from '$lib/components/ui/InfoTip.svelte';
@@ -100,11 +101,13 @@
         <InfoTip variant="warn" text="按北京时间每天自动签到，遇到验证或登录失效会自动暂停保护账号" label="自动签到注意事项" />
       </div>
       {#if accounts.length > 1}
-        <select class="field h-8 w-auto min-w-32 text-xs" bind:value={selectedId} aria-label="选择账号">
-          {#each accounts as acc, __i (uniqueKey(acc.id, __i))}
-            <option value={acc.id}>{acc.label || displayName(acc)}</option>
-          {/each}
-        </select>
+        <Select
+          class="h-8 w-auto min-w-32 text-xs"
+          bind:value={selectedId}
+          ariaLabel="选择账号"
+          title="选择签到账号"
+          options={accounts.map((acc) => ({ value: acc.id, label: acc.label || displayName(acc) }))}
+        />
       {/if}
     </div>
 

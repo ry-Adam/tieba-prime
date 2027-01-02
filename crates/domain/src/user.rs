@@ -15,6 +15,12 @@ pub struct UserModForumStatus {
     pub is_target_bawu: bool,
     pub is_blocked: bool,
     pub block_days_left: Option<u32>,
+    #[serde(default)]
+    pub block_total_days: Option<u32>,
+    #[serde(default)]
+    pub block_end_time: Option<i64>,
+    #[serde(default)]
+    pub block_remaining_secs: Option<i64>,
     pub loop_ban_task_id: Option<String>,
     pub is_whitelisted: bool,
 }

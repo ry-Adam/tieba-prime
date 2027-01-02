@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
   import Check from 'lucide-svelte/icons/check';
@@ -385,16 +386,16 @@
 
     <div class="grid gap-3 md:grid-cols-2">
       <Field label="协议">
-        <select
-          class="field"
+        <Select
+          class="w-full"
+          title="选择模型协议"
           value={selectedProtocol}
-          onchange={(e) => {
-            selectedProtocol = e.currentTarget.value as ModelProtocol;
+          options={PROTOCOLS.map(([value, info]) => ({ value, label: info.label }))}
+          onchange={(v) => {
+            selectedProtocol = v as ModelProtocol;
             clearProbe();
           }}
-        >
-          {#each PROTOCOLS as [value, info] (value)}<option {value}>{info.label}</option>{/each}
-        </select>
+        />
       </Field>
       <Field label="名称">
         <input class="field" bind:value={name} placeholder="选填，默认使用模型名" />

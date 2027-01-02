@@ -241,6 +241,17 @@ impl<G: TiebaGateway + ?Sized + 'static> TiebaGateway for CachedTiebaGateway<G> 
         self.get_blocks_impl(bduss, stoken, fid, page).await
     }
 
+    async fn search_blocks(
+        &self,
+        bduss: &str,
+        stoken: Option<&str>,
+        fid: i64,
+        word: &str,
+        page: u32,
+    ) -> Result<Vec<BanListEntry>> {
+        self.inner.search_blocks(bduss, stoken, fid, word, page).await
+    }
+
     async fn del_thread(
         &self,
         bduss: &str,

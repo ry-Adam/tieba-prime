@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
   import ArrowUp from 'lucide-svelte/icons/arrow-up';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
@@ -214,37 +215,33 @@
                 </label>
                 <label class="block text-[11px] text-ink-2">
                   <span class="mb-1 block">角色</span>
-                  <select
-                    class="field h-8 px-2 text-xs"
+                  <Select
+                    class="h-8 w-full px-2 text-xs"
+                    title="选择角色"
                     value={step.role}
+                    options={ROLES}
                     {disabled}
-                    onchange={(e) => patchStep(step.id, { role: e.currentTarget.value })}
-                  >
-                    {#each ROLES as r (r.value)}
-                      <option value={r.value}>{r.label}</option>
-                    {/each}
-                  </select>
+                    onchange={(v) => patchStep(step.id, { role: String(v) })}
+                  />
                 </label>
               </div>
 
               <div class="grid gap-2 sm:grid-cols-[1fr_110px]">
                 <label class="block text-[11px] text-ink-2">
                   <span class="mb-1 block">位置</span>
-                  <select
-                    class="field h-8 px-2 text-xs"
+                  <Select
+                    class="h-8 w-full px-2 text-xs"
+                    title="选择位置"
                     value={isAtDepth ? 'at_depth' : 'relative'}
+                    options={[{ value: 'relative', label: '相对位置' }, { value: 'at_depth', label: '深度 @D' }]}
                     {disabled}
-                    onchange={(e) => {
-                      const mode = e.currentTarget.value;
+                    onchange={(mode) => {
                       patchStep(step.id, {
                         pinned_position: mode === 'at_depth' ? 'at_depth' : 'relative',
                         injection_depth: mode === 'at_depth' ? depthNum : step.injection_depth ?? 4,
                       });
                     }}
-                  >
-                    <option value="relative">相对位置</option>
-                    <option value="at_depth">深度 @D</option>
-                  </select>
+                  />
                 </label>
                 {#if isAtDepth}
                   <label class="block text-[11px] text-ink-2">

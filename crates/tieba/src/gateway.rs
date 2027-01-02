@@ -513,6 +513,18 @@ pub trait TiebaGateway: Send + Sync {
         fid: i64,
         page: u32,
     ) -> Result<Vec<BanListEntry>>;
+    /// 按用户名/昵称关键词搜索贴吧封禁名单（默认回退到 `get_blocks`，便于回放与测试桩复用）。
+    async fn search_blocks(
+        &self,
+        bduss: &str,
+        stoken: Option<&str>,
+        fid: i64,
+        word: &str,
+        page: u32,
+    ) -> Result<Vec<BanListEntry>> {
+        let _ = word;
+        self.get_blocks(bduss, stoken, fid, page).await
+    }
     async fn del_thread(&self, bduss: &str, stoken: Option<&str>, fid: i64, tid: i64)
     -> Result<()>;
     async fn del_post(
@@ -1115,19 +1127,51 @@ pub fn validate_block_request(day: u32, mode: LoopBanFlagMode, is_svip: bool) ->
     Ok(flag)
 }
 
-/// 按封禁开始时间戳与原始封禁天数计算剩余天数（向上取整，已过期返回 `None`）。
-pub fn remaining_block_days(entry: &BanListEntry, now_ts: i64) -> Option<u32> {
-    if entry.day == 0 {
-        return None;
+/// 封禁剩余时间详情：原封禁天数、预计解封时间戳、剩余秒数、向上取整剩余天数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemainingBlockInfo {
+    pub total_days: Option<u32>,
+    pub end_time: Option<i64>,
+    pub remaining_secs: Option<i64>,
+    pub days_left: Option<u32>,
+}
+
+/// 按封禁开始时间戳与原始封禁天数计算剩余时间详情（已过期或缺少时间戳时优雅降级）。
+pub fn remaining_block_info(entry: &BanListEntry, now_ts: i64) -> RemainingBlockInfo {
+    let total_days = (entry.day > 0).then_some(entry.day);
+    if entry.day == 0 || entry.block_time <= 0 {
+        return RemainingBlockInfo {
+            total_days,
+            end_time: None,
+            remaining_secs: None,
+            days_left: None,
+        };
     }
     let expires_at = entry
         .block_time
         .saturating_add(i64::from(entry.day).saturating_mul(86_400));
     let remaining_secs = expires_at.saturating_sub(now_ts);
     if remaining_secs <= 0 {
-        return None;
+        return RemainingBlockInfo {
+            total_days,
+            end_time: Some(expires_at),
+            remaining_secs: None,
+            days_left: None,
+        };
     }
-    Some(((remaining_secs.saturating_add(86_399)) / 86_400).min(i64::from(entry.day)) as u32)
+    let days_left =
+        ((remaining_secs.saturating_add(86_399)) / 86_400).min(i64::from(entry.day)) as u32;
+    RemainingBlockInfo {
+        total_days,
+        end_time: Some(expires_at),
+        remaining_secs: Some(remaining_secs),
+        days_left: Some(days_left),
+    }
+}
+
+/// 按封禁开始时间戳与原始封禁天数计算剩余天数（向上取整，已过期返回 `None`）。
+pub fn remaining_block_days(entry: &BanListEntry, now_ts: i64) -> Option<u32> {
+    remaining_block_info(entry, now_ts).days_left
 }
 
 pub(crate) fn is_definitive_not_found(err: &TiebaError) -> bool {
@@ -1254,6 +1298,18 @@ mod tests {
         assert_eq!(remaining_block_days(&entry, 1_000_000 + 9 * 86_400 + 1), Some(1));
         assert_eq!(remaining_block_days(&entry, 1_000_000 + 10 * 86_400), None);
         assert_eq!(remaining_block_days(&entry, 1_000_000 + 12 * 86_400), None);
+
+        let info = remaining_block_info(&entry, 1_000_000 + 3_600);
+        assert_eq!(info.total_days, Some(10));
+        assert_eq!(info.end_time, Some(1_000_000 + 10 * 86_400));
+        assert_eq!(info.remaining_secs, Some(10 * 86_400 - 3_600));
+        assert_eq!(info.days_left, Some(10));
+
+        let expired = remaining_block_info(&entry, 1_000_000 + 10 * 86_400 + 5);
+        assert_eq!(expired.total_days, Some(10));
+        assert_eq!(expired.end_time, Some(1_000_000 + 10 * 86_400));
+        assert_eq!(expired.remaining_secs, None);
+        assert_eq!(expired.days_left, None);
     }
 
     #[test]

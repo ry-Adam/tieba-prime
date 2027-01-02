@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Plus from 'lucide-svelte/icons/plus';
   import { uniqueKey } from '$lib/utils/dedupe';
   import { openWebUrl } from '$lib/actions';
@@ -252,7 +253,15 @@
   {const c = $derived(channel)}
   <Modal title={c.existing ? '编辑渠道' : '添加提醒渠道'} width={460} locked={busy === c.id} onclose={() => (channel = null)}>
     <div class="flex flex-col gap-4">
-      <Field label="发送到"><select class="field" bind:value={c.type} disabled={c.existing}>{#each TYPES as [value, info] (value)}<option {value}>{info.label}</option>{/each}</select></Field>
+      <Field label="发送到">
+        <Select
+          class="w-full"
+          title="选择渠道类型"
+          bind:value={c.type}
+          disabled={c.existing}
+          options={TYPES.map(([value, info]) => ({ value, label: info.label }))}
+        />
+      </Field>
       <Field label="名称"><input class="field" bind:value={c.name} placeholder={channelTypes[c.type].label} /></Field>
       {#each channelTypes[c.type].fields as field, __i (uniqueKey(field.key, __i))}
         {#if field.type === 'boolean'}
@@ -289,10 +298,14 @@
       <Field label="通知到" group><div class="flex flex-wrap gap-1.5">{#each data.channels.value as c, __i (uniqueKey(c.id, __i))}<button type="button" class="chip" aria-pressed={r.channel_ids.includes(c.id)} onclick={() => (r.channel_ids = toggle(r.channel_ids, c.id))}>{c.name}</button>{/each}</div></Field>
       <Field label="只看这些吧" hint={r.forum_fids.length ? undefined : '没有选择时，所有贴吧都会提醒'} group><div class="flex flex-wrap gap-1.5">{#each data.forums.value as f, __i (uniqueKey(f.fid, __i))}<button type="button" class="chip" aria-pressed={r.forum_fids.includes(f.fid)} onclick={() => (r.forum_fids = toggle(r.forum_fids, f.fid))}>{forumTitle(f.fname)}</button>{/each}</div></Field>
       <Field label="防打扰">
-        <select class="field" bind:value={r.aggregate_window_secs}>
-          {#each WINDOWS as w (w.value)}<option value={w.value}>{w.label}</option>{/each}
-          {#if !WINDOWS.some((w) => w.value === r.aggregate_window_secs)}<option value={r.aggregate_window_secs}>合并 {r.aggregate_window_secs} 秒内的</option>{/if}
-        </select>
+        <Select
+          class="w-full"
+          title="防打扰聚合窗口"
+          bind:value={r.aggregate_window_secs}
+          options={WINDOWS.some((w) => w.value === r.aggregate_window_secs)
+            ? WINDOWS
+            : [...WINDOWS, { value: r.aggregate_window_secs, label: `合并 ${r.aggregate_window_secs} 秒内的` }]}
+        />
       </Field>
       <div class="flex min-h-8 flex-wrap items-center gap-3 text-sm">
         <Switch checked={quiet} label="免打扰时段" onchange={setQuiet} />免打扰时段

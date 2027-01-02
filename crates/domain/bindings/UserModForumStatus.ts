@@ -4,4 +4,4 @@ import type { BawuRole } from "./BawuRole";
 /**
  * 单个管辖吧内目标用户的管理状态（供个人页 `/api/users/:id/mod-status` 懒加载）
  */
-export type UserModForumStatus = { fid: bigint, fname: string, bawu_account_id: string, bawu_role: BawuRole, max_block_days: number, is_target_bawu: boolean, is_blocked: boolean, block_days_left: number | null, loop_ban_task_id: string | null, is_whitelisted: boolean, };
+export type UserModForumStatus = { fid: bigint, fname: string, bawu_account_id: string, bawu_role: BawuRole, max_block_days: number, is_target_bawu: boolean, is_blocked: boolean, block_days_left: number | null, block_total_days: number | null, block_end_time: bigint | null, block_remaining_secs: bigint | null, loop_ban_task_id: string | null, is_whitelisted: boolean, };

@@ -6,8 +6,15 @@
   import X from 'lucide-svelte/icons/x';
   import { assistant } from '$lib/stores/assistant.svelte';
   import { ui } from '$lib/stores/ui.svelte';
+  import type { AssistantReplyLength } from '$lib/types';
   import { isImeComposing } from '$lib/utils/keyboard';
   import { MAX_IMAGE_ATTACHMENTS, type PendingImageAttachment } from './mediaAttachments';
+
+  const REPLY_LENGTH_OPTIONS: Array<{ value: AssistantReplyLength; label: string; title: string }> = [
+    { value: 'short', label: '短聊', title: '简短口语（默认）：1–3 句随口接茬，不写报告' },
+    { value: 'balanced', label: '适中', title: '自然适中：1–2 段展开重点' },
+    { value: 'detailed', label: '详聊', title: '详细展开：不限制篇幅' },
+  ];
 
   let {
     input = $bindable(''),
@@ -72,9 +79,30 @@
     onchange={onFilePick}
   />
 
-  {#if contextCapsule}
-    <p class="mb-2 truncate px-1 text-[11px] text-ink-3">{contextCapsule}</p>
-  {/if}
+  <div class="mb-2 flex items-center justify-between gap-2 px-1">
+    <p class="min-w-0 truncate text-[11px] text-ink-3">{contextCapsule ?? ''}</p>
+    <div
+      class="inline-flex shrink-0 items-center rounded-full border border-line bg-sunken/80 p-0.5 text-[11px]"
+      role="group"
+      aria-label="回复篇幅"
+      data-testid="assistant-reply-length"
+    >
+      {#each REPLY_LENGTH_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="rounded-full px-2 py-0.5 transition-colors {assistant.replyLength === opt.value
+            ? 'bg-accent text-white font-medium'
+            : 'text-ink-2 hover:text-ink'}"
+          aria-pressed={assistant.replyLength === opt.value}
+          title={opt.title}
+          data-testid={`reply-length-${opt.value}`}
+          onclick={() => void assistant.setReplyLength(opt.value)}
+        >
+          {opt.label}
+        </button>
+      {/each}
+    </div>
+  </div>
 
   {#if pendingImages.length > 0 || processingImages}
     <div class="mb-2 flex flex-wrap items-center gap-2 px-1">

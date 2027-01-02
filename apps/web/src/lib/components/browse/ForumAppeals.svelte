@@ -105,10 +105,34 @@
             onchange={(e) => (e.currentTarget.checked ? picked.add(row.appeal_id) : picked.delete(row.appeal_id))}
           />
         </label>
-        <Avatar src={portraitUrl(row.portrait)} name={displayName(row)} size={32} />
+        <button
+          type="button"
+          class="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          aria-label={`查看 ${displayName(row)} 的资料`}
+          onclick={() => {
+            data.seedUser({
+              portrait: row.portrait,
+              nick_name: row.nick_name,
+              avatar_url: portraitUrl(row.portrait),
+            });
+            ui.openProfile(row.portrait);
+          }}
+        >
+          <Avatar src={portraitUrl(row.portrait)} name={displayName(row)} size={32} />
+        </button>
         <div class="min-w-0 flex-1">
           <div class="flex items-baseline gap-2">
-            <button class="truncate font-medium hover:text-accent-text pointer-coarse:-my-2 pointer-coarse:py-2" onclick={() => ui.openProfile(row.portrait)}>{displayName(row)}</button>
+            <button
+              class="truncate font-medium hover:text-accent-text pointer-coarse:-my-2 pointer-coarse:py-2"
+              onclick={() => {
+                data.seedUser({
+                  portrait: row.portrait,
+                  nick_name: row.nick_name,
+                  avatar_url: portraitUrl(row.portrait),
+                });
+                ui.openProfile(row.portrait);
+              }}>{displayName(row)}</button
+            >
             <time class="ml-auto shrink-0 text-xs text-ink-3">{timeAgo(row.appeal_time)}</time>
           </div>
           <p class="read mt-1">{row.appeal_reason || '（没有填写理由）'}</p>

@@ -337,6 +337,8 @@ impl FixtureTiebaClient {
             .filter(|f| matches!(f.info.bawu_role, BawuRole::Admin | BawuRole::Manager))
         {
             let block = f.blocks.iter().find(|e| e.user_id == u.user_id);
+            let now_ts = Utc::now().timestamp();
+            let block_info = block.map(|b| remaining_block_info(b, now_ts));
             u.managed_forum_statuses.push(UserForumStatus {
                 fid: f.info.fid,
                 fname: f.info.fname.clone(),
@@ -345,8 +347,10 @@ impl FixtureTiebaClient {
                 max_block_days: state.me.max_block_days,
                 is_target_bawu: role_for(&f.members, u.user_id, &u.portrait) != BawuRole::None,
                 is_blocked: block.is_some(),
-                block_days_left: block
-                    .and_then(|b| remaining_block_days(b, Utc::now().timestamp())),
+                block_days_left: block_info.and_then(|i| i.days_left),
+                block_total_days: block_info.and_then(|i| i.total_days),
+                block_end_time: block_info.and_then(|i| i.end_time),
+                block_remaining_secs: block_info.and_then(|i| i.remaining_secs),
                 loop_ban_task_id: None,
                 is_whitelisted: false,
             });

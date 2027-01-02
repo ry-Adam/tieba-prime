@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Copy from 'lucide-svelte/icons/copy';
   import { uniqueKey } from '$lib/utils/dedupe';
   import Pencil from 'lucide-svelte/icons/pencil';
@@ -286,10 +287,19 @@
             <label for="route-{route.key}" class="truncate">{route.label}</label>
             {#if route.tip}<InfoTip text={route.tip} label="{route.label}说明" />{/if}
           </div>
-          <select id="route-{route.key}" class="field w-48! max-md:w-full!" value={routing[route.key] ?? ''} onchange={(e) => void saveAssistant((c) => (c.routing[route.key] = e.currentTarget.value || null))}>
-            <option value="">不指定</option>
-            {#each data.providers.value.filter((p) => route.key !== 'vision_provider_id' || p.supports_vision) as p, __i (uniqueKey(p.id, __i))}<option value={p.id}>{p.name}</option>{/each}
-          </select>
+          <Select
+            id="route-{route.key}"
+            class="w-48! max-md:w-full!"
+            title={route.label}
+            value={routing[route.key] ?? ''}
+            options={[
+              { value: '', label: '不指定' },
+              ...data.providers.value
+                .filter((p) => route.key !== 'vision_provider_id' || p.supports_vision)
+                .map((p) => ({ value: p.id, label: p.name })),
+            ]}
+            onchange={(v) => void saveAssistant((c) => (c.routing[route.key] = String(v) || null))}
+          />
         </div>
       {/each}
       <label class="flex items-center gap-4 px-4 py-2.5 max-md:flex-col max-md:items-stretch max-md:gap-1.5">

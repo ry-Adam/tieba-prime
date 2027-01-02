@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::{
@@ -148,6 +149,10 @@ pub async fn list_posts(
         detail.posts.sort_by_key(|p| std::cmp::Reverse(p.floor));
     }
     state.apply_browse_rules_to_detail(&mut detail).await?;
+    if sort == PostSort::Hot && detail.posts.iter().any(|p| p.floor == 0) {
+        backfill_hot_post_floors(&state, tid, lz_only, &bduss, &mut detail).await;
+    }
+
     let detail = Arc::new(detail);
     state.hot_reads.put(hot_key, stamp, detail.clone());
     if q.peek != Some(true) {
@@ -359,4 +364,153 @@ pub async fn reply_thread(
         .await
         .map_err(|e| map_tieba_write_error("回帖失败", e))?;
     ok_json(res)
+}
+
+/// 百度 `/c/f/pb/page` 在热门排序 (`r = 2`) 下往往不下发非一楼的 `floor` 字段（返回 0）。
+/// 并发补拉少量正序页，按 `pid -> floor` 回填真实楼层号；结果会随热读缓存复用。
+async fn backfill_hot_post_floors(
+    state: &AppState,
+    tid: i64,
+    lz_only: bool,
+    bduss: &str,
+    detail: &mut ThreadDetail,
+) {
+    let mut floor_map: HashMap<i64, i64> = HashMap::new();
+    let op_uid = detail.thread.author.user_id;
+    let op_time = detail.thread.create_time;
+
+    for p in &mut detail.posts {
+        if p.floor == 0
+            && p.is_thread_author
+            && op_uid > 0
+            && p.author.user_id == op_uid
+            && op_time > 0
+            && p.create_time == op_time
+        {
+            p.floor = 1;
+        }
+    }
+
+    let mut missing: HashSet<i64> = detail
+        .posts
+        .iter()
+        .filter(|p| p.floor == 0 && p.pid > 0)
+        .map(|p| p.pid)
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+
+    let Ok(first_asc) = state
+        .tieba
+        .get_posts_sorted(tid, 1, lz_only, PostSort::Asc, bduss)
+        .await
+    else {
+        return;
+    };
+    let asc_total = first_asc.total_pages.max(detail.total_pages).max(1);
+    for p in &first_asc.posts {
+        if p.pid > 0 && p.floor > 0 {
+            floor_map.insert(p.pid, p.floor);
+            missing.remove(&p.pid);
+        }
+    }
+
+    if !missing.is_empty() && asc_total > 1 {
+        let mut pages_to_fetch: Vec<u32> = (2..=asc_total.min(6)).collect();
+        if asc_total > 6 {
+            for extra in [asc_total, asc_total.saturating_sub(1), asc_total / 2] {
+                if extra > 6 && !pages_to_fetch.contains(&extra) {
+                    pages_to_fetch.push(extra);
+                }
+            }
+        }
+
+        let mut join_set = tokio::task::JoinSet::new();
+        for p in pages_to_fetch {
+            let tieba = Arc::clone(&state.tieba);
+            let bduss_owned = bduss.to_string();
+            join_set.spawn(async move {
+                tieba
+                    .get_posts_sorted(tid, p, lz_only, PostSort::Asc, &bduss_owned)
+                    .await
+            });
+        }
+        while let Some(res) = join_set.join_next().await {
+            if let Ok(Ok(page_detail)) = res {
+                for post in &page_detail.posts {
+                    if post.pid > 0 && post.floor > 0 {
+                        floor_map.insert(post.pid, post.floor);
+                    }
+                }
+            }
+        }
+    }
+
+    apply_hot_floor_map(&mut detail.posts, &floor_map);
+}
+
+fn apply_hot_floor_map(posts: &mut [tieba_prime_domain::PostItem], floor_map: &HashMap<i64, i64>) {
+    for p in posts {
+        if p.floor == 0
+            && let Some(&floor) = floor_map.get(&p.pid)
+            && floor > 0
+        {
+            p.floor = floor;
+        }
+    }
+}
+
+#[cfg(test)]
+mod hot_floor_tests {
+    use super::*;
+    use tieba_prime_domain::{AuthorBrief, DisplayMode, PostItem};
+
+    fn sample_post(pid: i64, floor: i64) -> PostItem {
+        PostItem {
+            pid,
+            tid: 1,
+            fid: 1,
+            floor,
+            author: AuthorBrief {
+                portrait: String::new(),
+                user_id: 1,
+                tieba_uid: 1,
+                user_name: String::new(),
+                nick_name: String::new(),
+                avatar_url: String::new(),
+                level: 1,
+                ip_location: String::new(),
+                is_bawu: false,
+                local_note: None,
+            },
+            content: String::new(),
+            images: Vec::new(),
+            videos: Vec::new(),
+            create_time: 0,
+            agree_num: 0,
+            sub_comment_num: 0,
+            comments: Vec::new(),
+            is_thread_author: false,
+            badges: Vec::new(),
+            display_mode: DisplayMode::Normal,
+        }
+    }
+
+    #[test]
+    fn apply_hot_floor_map_fills_missing_floors_without_overwriting_existing() {
+        let mut posts = vec![
+            sample_post(101, 0),
+            sample_post(102, 5),
+            sample_post(103, 0),
+        ];
+        let mut map = HashMap::new();
+        map.insert(101, 14);
+        map.insert(102, 99);
+        map.insert(103, 27);
+        apply_hot_floor_map(&mut posts, &map);
+        assert_eq!(posts[0].floor, 14);
+        assert_eq!(posts[1].floor, 5);
+        assert_eq!(posts[2].floor, 27);
+    }
 }

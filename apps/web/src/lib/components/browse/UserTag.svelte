@@ -41,7 +41,7 @@
     style:background="color-mix(in srgb, var(--c) 13%, transparent)"
     style:color="color-mix(in srgb, var(--c) 68%, var(--ink))"
     title={note.memo || '你的备注'}
-    onclick={() => ui.openProfile(author.portrait)}><span class="truncate">{remarks.join(' · ')}</span></button
+    onclick={open}><span class="truncate">{remarks.join(' · ')}</span></button
   >
 {/if}
 {#if note?.is_whitelisted}<Badge tone="success">白名单</Badge>{/if}

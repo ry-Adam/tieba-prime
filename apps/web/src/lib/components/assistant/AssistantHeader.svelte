@@ -63,6 +63,7 @@
         placeholder="当前角色"
         searchPlaceholder="搜索角色…"
         compact
+        shape="pill"
         disabled={characterSwitchDisabled}
         onchange={onSelectCharacter}
       >

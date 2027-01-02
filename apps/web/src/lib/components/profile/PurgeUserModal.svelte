@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import { api, errorText } from '$lib/api';
   import Modal from '$lib/components/ui/Modal.svelte';
@@ -107,11 +108,12 @@
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg/60 p-3 text-xs">
       <div class="flex items-center gap-2 text-ink-2">
         <span>扫描深度</span>
-        <select class="field h-7 w-24 text-xs" bind:value={maxPages}>
-          <option value={1}>近 1 页</option>
-          <option value={2}>近 2 页</option>
-          <option value={5}>近 5 页</option>
-        </select>
+        <Select
+          class="h-7 w-28 text-xs"
+          title="选择扫描深度"
+          bind:value={maxPages}
+          options={[{ value: 1, label: '近 1 页' }, { value: 2, label: '近 2 页' }, { value: 5, label: '近 5 页' }]}
+        />
       </div>
       <button type="button" class="btn h-7 text-xs" disabled={busy !== null} onclick={() => void scan()}>
         {busy === 'preview' ? '正在预扫…' : '重新预扫'}

@@ -52,10 +52,15 @@
   let opPost = $state<PostItem | null>(null);
   let lastTid = -1;
   let page = $state(1);
+  let firstLoadedPage = $state(1);
+  let lastLoadedPage = $state(1);
   let lzOnly = $state(false);
   let fullReplyNum = $state<number | null>(null);
   let sort = $state<ThreadPostSort>('asc');
   let loading = $state(false);
+  let loadingMore = $state(false);
+  let loadingEarlier = $state(false);
+  let loadMoreError = $state<string | null>(null);
   let refreshing = $state(false);
   let error = $state<string | null>(null);
   let targetPid = $state<number | null>(null);
@@ -171,6 +176,8 @@
         const foundOp = cached.posts.find((p) => p.floor === 1);
         if (foundOp) opPost = foundOp;
         page = next;
+        firstLoadedPage = next;
+        lastLoadedPage = next;
         shownKey = wantKey;
         painted = true;
         if (top) void tick().then(() => mine === seq && scroller?.scrollTo(0, 0));
@@ -181,6 +188,9 @@
       if (foundOp) opPost = foundOp;
     }
     loading = !painted;
+    loadingMore = false;
+    loadingEarlier = false;
+    loadMoreError = null;
     refreshing = painted;
     error = null;
     try {
@@ -191,7 +201,10 @@
       const toTop = top && !painted && !scrollMoved();
       if (!lzOnly) fullReplyNum = result.thread.reply_num;
       detail = result;
-      page = result.page || next;
+      const actualPage = result.page || next;
+      page = actualPage;
+      firstLoadedPage = actualPage;
+      lastLoadedPage = actualPage;
       shownKey = wantKey = viewKey(page);
       tab.fid = result.thread.fid;
       if (result.thread.title) tab.title = result.thread.title;
@@ -221,7 +234,10 @@
           if (isValidArchivedThread(archived, tab.tid)) {
             const toTop = top && !painted && !scrollMoved();
             detail = archived.detail;
-            page = archived.detail.page || next;
+            const actualPage = archived.detail.page || next;
+            page = actualPage;
+            firstLoadedPage = actualPage;
+            lastLoadedPage = actualPage;
             shownKey = wantKey = viewKey(page);
             tab.fid = archived.detail.thread.fid;
             if (archived.detail.thread.title) tab.title = archived.detail.thread.title;
@@ -245,6 +261,131 @@
       if (mine === seq) {
         loading = false;
         refreshing = false;
+      }
+    }
+  }
+
+  function mergeThreadPosts(existing: PostItem[], incoming: PostItem[], prepend: boolean): PostItem[] {
+    const incomingByPid = new Map<number, PostItem>();
+    for (const p of incoming) {
+      if (p.pid > 0) incomingByPid.set(p.pid, p);
+    }
+    if (prepend) {
+      const seen = new Set<number>();
+      const out: PostItem[] = [];
+      for (const p of incoming) {
+        if (p.pid > 0) seen.add(p.pid);
+        out.push(p);
+      }
+      for (const p of existing) {
+        if (p.pid > 0 && seen.has(p.pid)) continue;
+        out.push(p);
+      }
+      return out;
+    }
+    const existingPids = new Set<number>();
+    const out = existing.map((p) => {
+      if (p.pid > 0) {
+        existingPids.add(p.pid);
+        const updated = incomingByPid.get(p.pid);
+        if (updated) return updated;
+      }
+      return p;
+    });
+    for (const p of incoming) {
+      if (p.pid > 0 && existingPids.has(p.pid)) continue;
+      if (p.pid > 0) existingPids.add(p.pid);
+      out.push(p);
+    }
+    return out;
+  }
+
+  async function loadMore() {
+    if (!detail || loading || loadingMore || !detail.has_more) return;
+    const baseSeq = seq;
+    const nextPage = lastLoadedPage + 1;
+    loadingMore = true;
+    loadMoreError = null;
+    try {
+      let nextDetail: ThreadDetail | null = null;
+      if (offlineSnapshot) {
+        const archived = await api.getArchivedThread(tab.tid, { page: nextPage, lz_only: lzOnly });
+        if (isValidArchivedThread(archived, tab.tid)) {
+          nextDetail = archived.detail;
+        }
+      } else {
+        nextDetail = await api.thread(tab.tid, { fid: tab.fid, page: nextPage, lzOnly, sort });
+      }
+      if (baseSeq !== seq || !detail || !nextDetail) return;
+      const merged = mergeThreadPosts(detail.posts, nextDetail.posts, false);
+      const addedNew = merged.length > detail.posts.length;
+      const actualPage = nextDetail.page || nextPage;
+      const nextHasMore = Boolean(nextDetail.has_more) && (addedNew || actualPage < nextDetail.total_pages);
+      if (sort === 'asc' && !offlineSnapshot) {
+        swrCache.setThread(tab.tid, actualPage, lzOnly, nextDetail);
+      }
+      detail = {
+        ...detail,
+        ...nextDetail,
+        posts: merged,
+        page: actualPage,
+        has_more: nextHasMore,
+      };
+      lastLoadedPage = actualPage;
+      page = actualPage;
+      const topCommentFloors = nextDetail.posts.filter((p) => p.floor > 1 && p.sub_comment_num > 0).slice(0, 3);
+      if (topCommentFloors.length && !offlineSnapshot) {
+        queueMicrotask(() => {
+          for (const floorPost of topCommentFloors) void swrCache.prefetchComments(nextDetail!.thread.tid, floorPost.pid);
+        });
+      }
+    } catch (e) {
+      if (baseSeq !== seq) return;
+      loadMoreError = errorText(e);
+    } finally {
+      if (baseSeq === seq) {
+        loadingMore = false;
+      }
+    }
+  }
+
+  async function loadEarlier() {
+    if (!detail || loading || loadingEarlier || firstLoadedPage <= 1) return;
+    const baseSeq = seq;
+    const prevPage = firstLoadedPage - 1;
+    loadingEarlier = true;
+    const prevHeight = scroller?.scrollHeight ?? 0;
+    const prevScrollTop = scroller?.scrollTop ?? 0;
+    try {
+      let prevDetail: ThreadDetail | null = null;
+      if (offlineSnapshot) {
+        const archived = await api.getArchivedThread(tab.tid, { page: prevPage, lz_only: lzOnly });
+        if (isValidArchivedThread(archived, tab.tid)) {
+          prevDetail = archived.detail;
+        }
+      } else {
+        prevDetail = await api.thread(tab.tid, { fid: tab.fid, page: prevPage, lzOnly, sort });
+      }
+      if (baseSeq !== seq || !detail || !prevDetail) return;
+      const merged = mergeThreadPosts(detail.posts, prevDetail.posts, true);
+      const foundOp = prevDetail.posts.find((p) => p.floor === 1);
+      if (foundOp) opPost = foundOp;
+      detail = {
+        ...detail,
+        posts: merged,
+      };
+      firstLoadedPage = prevDetail.page || prevPage;
+      await tick();
+      if (scroller) {
+        const delta = scroller.scrollHeight - prevHeight;
+        if (delta > 0) scroller.scrollTop = prevScrollTop + delta;
+      }
+    } catch (e) {
+      if (baseSeq !== seq) return;
+      ui.toast(`加载更早楼层失败：${errorText(e)}`, 'danger');
+    } finally {
+      if (baseSeq === seq) {
+        loadingEarlier = false;
       }
     }
   }
@@ -422,13 +563,7 @@
       openSearch();
     } else if (event.key === 'r' || event.key === 'R') {
       event.preventDefault();
-      void load(page, false);
-    } else if (event.key === 'ArrowLeft' && page > 1) {
-      event.preventDefault();
-      void load(page - 1);
-    } else if (event.key === 'ArrowRight' && detail && detail.total_pages > page) {
-      event.preventDefault();
-      void load(page + 1);
+      void load(1, false);
     }
   }
 </script>
@@ -519,19 +654,26 @@
             {thread}
             {posts}
             {page}
+            {firstLoadedPage}
             {loading}
+            {loadingMore}
+            {loadingEarlier}
+            {loadMoreError}
             {error}
             staleView={(loading || refreshing) && wantKey !== shownKey}
             {searchQuery}
             {lzOnly}
             {targetPid}
             {targetCid}
+            {scroller}
             agreedMap={replies.agreedMap}
             agreeBusyMap={replies.agreeBusyMap}
             commentRefreshSeq={replies.commentRefreshSeq}
             pendingReplyIds={replies.pendingReplyIds}
             agreeCountOf={(k, base) => replies.agreeCountOf(k, base)}
             onLoadPage={(p) => load(p)}
+            onLoadMore={() => void loadMore()}
+            onLoadEarlier={() => void loadEarlier()}
             onCloseTab={closeTab}
             onRemovePost={removePost}
             onToggleAgree={(p) => void replies.toggleAgree(String(p.pid), p.pid, false)}

@@ -40,9 +40,18 @@
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const contextCapsule = $derived.by(() => {
+    if (ui.profileQuery !== null && ui.activeProfile) {
+      const suffix = ui.activeProfile.is_self ? '（本人）' : '';
+      return `当前上下文：个人资料 · ${ui.activeProfile.display_name}${suffix}`;
+    }
     const a = workspace.active;
     if (a.kind === 'thread') return `当前上下文：${a.title || `帖子 #${a.tid}`}`;
     if (a.kind === 'forum') return `当前上下文：${a.fname || `贴吧 #${a.fid}`}`;
+    if (a.kind === 'page' && a.page === 'mine') {
+      const me = data.defaultAccount;
+      const meName = me?.nick_name || me?.user_name || '';
+      return meName ? `当前上下文：我的（${meName}）` : '当前上下文：我的';
+    }
     return null;
   });
 
@@ -67,11 +76,17 @@
   const needsModelSetup = $derived(data.providers.loaded && !hasUsableProvider);
   const showSetupGuide = $derived(needsModelSetup && !assistant.messages.length);
   const ideas = $derived(
-    workspace.active.kind === 'thread'
-      ? ['总结本帖脉络', '看图检查是否违规', '查楼主成分']
-      : workspace.active.kind === 'forum'
-        ? ['排查本吧违规帖', '看看最近热议什么', '检查吧规漏洞']
-        : ['检查待审与近期日志', '搜全吧讨论', '查看即将到期的循环封禁'],
+    ui.profileQuery !== null && ui.activeProfile
+      ? [
+          ui.activeProfile.is_self ? '看看我最近的发帖记录' : '看看 TA 最近的发言记录',
+          '查看常逛的贴吧分布',
+          '有没有需要注意的异常记录',
+        ]
+      : workspace.active.kind === 'thread'
+        ? ['总结本帖脉络', '看图检查是否违规', '查楼主成分']
+        : workspace.active.kind === 'forum'
+          ? ['排查本吧违规帖', '看看最近热议什么', '检查吧规漏洞']
+          : ['检查待审与近期日志', '搜全吧讨论', '查看即将到期的循环封禁'],
   );
 
   const lastAssistantId = $derived.by(() => {

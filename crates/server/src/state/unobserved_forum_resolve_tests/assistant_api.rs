@@ -529,3 +529,36 @@ async fn wave115_block_all_denied_by_test_guard_returns_403_and_posts_dossier_sh
     let _ = state.build_user_dossier("tb.1.luna").await.unwrap();
     assert_eq!(gw.user_posts_calls.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn get_forum_threads_resolves_unfollowed_fid_instead_of_sending_empty_kw() {
+    let mut state = AppState::init(ServerConfig {
+        database_url: "sqlite::memory:".to_string(),
+        fixture_mode: true,
+        ..Default::default()
+    })
+    .await
+    .expect("init fixture state");
+    let gw = Arc::new(DetailOnlyGateway {
+        inner: FixtureTiebaClient::default(),
+        detail_calls: AtomicUsize::new(0),
+        follow_calls: AtomicUsize::new(0),
+        detail_name: "马克思主义理论研究",
+    });
+    state.tieba = gw.clone();
+    let exec = ServerAssistantExecutor::new(state);
+    let res = exec
+        .execute("get_forum_threads", json!({ "fid": 28188684, "page": 1 }))
+        .await
+        .expect("unfollowed forum fid should resolve fname via get_forum_detail");
+    assert!(
+        res.summary.contains("马克思主义理论研究吧"),
+        "expected resolved forum name in summary, got: {}",
+        res.summary
+    );
+    assert_eq!(
+        res.output["items"][0]["fname"].as_str(),
+        Some("马克思主义理论研究")
+    );
+    assert!(gw.detail_calls.load(Ordering::SeqCst) >= 1);
+}

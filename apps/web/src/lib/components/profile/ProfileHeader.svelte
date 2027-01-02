@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from 'lucide-svelte/icons/arrow-left';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import Check from 'lucide-svelte/icons/check';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import Copy from 'lucide-svelte/icons/copy';
@@ -26,6 +27,7 @@
     shownCard,
     seed,
     shownName,
+    fallbackAvatar = '',
     shownIp,
     shownLevel,
     isSelf,
@@ -53,6 +55,7 @@
     shownCard: UserCard | null;
     seed: UserSeed | null;
     shownName: string;
+    fallbackAvatar?: string;
     shownIp: string;
     shownLevel: number;
     isSelf: boolean;
@@ -114,6 +117,16 @@
   <span class="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-ink">
     {scrolled ? shownName : ''}
   </span>
+  <button
+    type="button"
+    class="{iconButton} {ui.assistantOpen ? 'bg-accent-soft text-accent-text' : ''}"
+    aria-label="打开 AI 助手"
+    title="打开 AI 助手"
+    data-testid="profile-assistant-btn"
+    onclick={() => (ui.assistantOpen = !ui.assistantOpen)}
+  >
+    <Sparkles size={19} />
+  </button>
   <button type="button" class={iconButton} aria-label="更多操作" title="更多操作" disabled={!shownCard} onclick={onOpenMore}>
     <Ellipsis size={19} />
   </button>
@@ -130,7 +143,7 @@
 <section class="px-4 {ui.shortViewport ? 'pb-1.5' : 'pb-3'}">
   <div class="flex {ui.shortViewport ? 'items-center pt-1.5' : 'items-end'} justify-between gap-2">
     <div class="relative z-[1] shrink-0 rounded-full bg-panel {ui.shortViewport ? 'p-0.5' : '-mt-10 p-1'}">
-      <Avatar src={shownCard?.avatar_url ?? ''} name={shownName} size={ui.shortViewport ? 44 : 76} />
+      <Avatar src={shownCard?.avatar_url || fallbackAvatar} name={shownName || '用户'} size={ui.shortViewport ? 44 : 76} />
     </div>
     {#if !isSelf && card}
       <div class="flex shrink-0 items-center gap-1.5 {ui.shortViewport ? 'pb-0' : 'pb-1'}">
@@ -148,7 +161,19 @@
   </div>
 
   <div class="{ui.shortViewport ? 'mt-1' : 'mt-2'} flex flex-wrap items-center gap-1.5">
-    <h3 class="min-w-0 truncate {ui.shortViewport ? 'text-base' : 'text-xl'} font-bold text-ink">{shownName}</h3>
+    <h3 class="min-w-0 truncate {ui.shortViewport ? 'text-base' : 'text-xl'} font-bold text-ink">
+      {#if shownName}
+        {shownName}
+      {:else if loading}
+        <span
+          class="inline-block h-5 w-28 animate-pulse rounded bg-sunken align-middle"
+          aria-label="正在加载用户昵称"
+          data-testid="profile-name-skeleton"
+        ></span>
+      {:else}
+        用户档案
+      {/if}
+    </h3>
     {#if shownCard && hasInvisibleNickname(shownCard)}
       <span
         class="inline-flex h-5 shrink-0 items-center rounded-full bg-warn-soft px-2 text-[11px] leading-none font-medium whitespace-nowrap text-warn-text"

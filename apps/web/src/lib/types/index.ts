@@ -40,6 +40,7 @@ export type {
   AssistantMemoryItem,
   AssistantPermissionDomain,
   AssistantPermissions,
+  AssistantReplyLength,
   AssistantSessionSummary,
   AssistantToolStep,
   AssistantUserProfile,
@@ -83,9 +84,13 @@ export type {
 } from './generated';
 
 export type Account = Wire<G.Account>;
-export type AssistantConfig = Omit<Wire<G.AssistantConfig>, 'default_character_id' | 'thinking_display_policy'> & {
+export type AssistantConfig = Omit<
+  Wire<G.AssistantConfig>,
+  'default_character_id' | 'thinking_display_policy' | 'reply_length'
+> & {
   default_character_id?: string | null;
   thinking_display_policy?: string | null;
+  reply_length?: G.AssistantReplyLength;
 };
 export type AuthorBrief = Wire<G.AuthorBrief>;
 export type BanListEntry = Wire<G.BanListEntry>;

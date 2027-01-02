@@ -112,11 +112,22 @@ impl RealTiebaClient {
         fid: i64,
         p: u32,
     ) -> Result<Page<BanListEntry>> {
+        self.blocks_page_with_word(b, s, fid, "", p).await
+    }
+
+    pub async fn blocks_page_with_word(
+        &self,
+        b: &str,
+        s: Option<&str>,
+        fid: i64,
+        word: &str,
+        p: u32,
+    ) -> Result<Page<BanListEntry>> {
         self.wait_read().await;
         let req = self
             .http
             .get(format!("{WEB}/mo/q/bawublock"))
-            .query(&form!["fn"=>"-","fid"=>fid,"word"=>"","is_ajax"=>1,"pn"=>page(p)?]);
+            .query(&form!["fn"=>"-","fid"=>fid,"word"=>word.trim(),"is_ajax"=>1,"pn"=>page(p)?]);
         let v = json(self.web(req, b, s)?).await?;
         let list = html::blocks(
             v["data"]["content"]

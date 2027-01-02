@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { isImeComposing } from '$lib/utils/keyboard';
   import { untrack } from 'svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
@@ -15,6 +16,7 @@
   import DaysPicker from '$lib/components/ui/DaysPicker.svelte';
   import State from '$lib/components/ui/State.svelte';
   import { data } from '$lib/stores/data.svelte';
+  import { swrCache } from '$lib/stores/swr-cache';
   import { ui } from '$lib/stores/ui.svelte';
   import { workspace } from '$lib/stores/workspace.svelte';
   import type { ReviewQueueItem } from '$lib/types';
@@ -247,10 +249,14 @@
           <span class="text-ink-3 tabular-nums">{index + 1} / {items.length}</span>
           <button class="btn btn-quiet btn-icon" aria-label="下一条" disabled={index >= items.length - 1} onclick={() => step(1)}><ChevronRight size={18} /></button>
         </span>
-        <select class="field ml-auto min-w-24 flex-1 max-w-40" aria-label="按贴吧筛选" value={fid ?? ''} onchange={(e) => (fid = Number(e.currentTarget.value) || null)}>
-          <option value="">全部贴吧</option>
-          {#each forums as [id, name], __i (uniqueKey(id, __i))}<option value={id}>{forumTitle(name)}</option>{/each}
-        </select>
+        <Select
+          class="ml-auto min-w-24 flex-1 max-w-40"
+          ariaLabel="按贴吧筛选"
+          title="按贴吧筛选"
+          value={fid ?? ''}
+          options={[{ value: '', label: '全部贴吧' }, ...forums.map(([id, name]) => ({ value: id, label: forumTitle(name) }))]}
+          onchange={(v) => (fid = Number(v) || null)}
+        />
       </div>
       <ul bind:this={listEl} class="scroll-y min-h-0 flex-1 max-md:hidden">
         {#each items as item, __i (uniqueKey(item.id, __i))}
@@ -289,7 +295,17 @@
                 </details>
               {/if}
               <div class="flex items-center gap-2 text-sm">
-                <button class="font-medium hover:text-accent-text pointer-coarse:min-h-9" onclick={() => ui.openProfile(current.portrait)}>{current.author_name}</button>
+                <button
+                  class="font-medium hover:text-accent-text pointer-coarse:min-h-9"
+                  onclick={() => {
+                    data.seedUser({
+                      portrait: current.portrait,
+                      nick_name: current.author_name,
+                      level: current.author_level || undefined,
+                    });
+                    ui.openProfile(current.portrait);
+                  }}>{current.author_name}</button
+                >
                 {#if current.author_level > 0}<span class="lv-diamond {levelTier(current.author_level)} shrink-0" title="本吧等级 Lv.{current.author_level}"><span>{current.author_level}</span></span>{/if}
               </div>
               <div class="read mt-2 text-read"><RichText text={current.content || '（没有文字内容）'} /></div>
@@ -327,7 +343,26 @@
             </dl>
 
             <div class="mt-5 flex flex-wrap gap-2">
-              <button class="btn" onclick={() => workspace.openThread({ tid: current.tid, fid: current.fid, pid: current.pid, floor: current.floor, title: current.thread_title })}><ExternalLink size={14} />看原帖</button>
+              <button
+                class="btn"
+                onclick={() => {
+                  swrCache.seedThreadPreview({
+                    tid: current.tid,
+                    fid: current.fid,
+                    fname: current.fname,
+                    title: current.thread_title || undefined,
+                    author_name: current.author_name || undefined,
+                    author_portrait: current.portrait || undefined,
+                  });
+                  workspace.openThread({
+                    tid: current.tid,
+                    fid: current.fid,
+                    pid: current.pid,
+                    floor: current.floor,
+                    title: current.thread_title,
+                  });
+                }}><ExternalLink size={14} />看原帖</button
+              >
               <button
                 class="btn"
                 onclick={() =>

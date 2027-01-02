@@ -7,8 +7,8 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use tieba_prime_domain::{
     ActionConfirmCard, AssistantChatMessage, AssistantChatRequest, AssistantConfig,
-    AssistantPermissions, AssistantToolStep, DeepLinkCard, LoreEntry, LoreFuzzyMode,
-    PermissionPolicy, effective_assistant_permissions,
+    AssistantPermissionDomain, AssistantPermissions, AssistantToolStep, DeepLinkCard, LoreEntry,
+    LoreFuzzyMode, PermissionPolicy, effective_assistant_permissions,
 };
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -25,6 +25,7 @@ use crate::llm::{
 };
 use crate::lore::{LoreMatcher, LoreRerankPick, lore_blocked};
 
+use super::AssistantToolSpec;
 use super::confirm::{
     classify_tool_execution, effective_policy_for_tool, sanitize_ui_context,
     validate_tool_arguments,
@@ -93,8 +94,12 @@ impl AssistantOrchestrator {
                     .and_then(|m| m.forum_profile.as_ref())
                     .map(|p| p.fid)
             });
-        let ctx_text = req
+        let sanitized_ctx = req
             .context
+            .as_ref()
+            .and_then(|ctx| sanitize_ui_context(ctx, &initial_perms));
+        let focus_anchor = sanitized_ctx.as_ref().and_then(build_live_focus_anchor);
+        let ctx_text = sanitized_ctx
             .as_ref()
             .map(serde_json::Value::to_string)
             .unwrap_or_default();
@@ -139,17 +144,14 @@ impl AssistantOrchestrator {
             }) || rp.preset.id != tieba_prime_domain::DEFAULT_ASSISTANT_PRESET_ID;
 
             let tieba_ctx_text = if tieba_ctx_on {
-                req.context
-                    .as_ref()
-                    .and_then(|ctx| sanitize_ui_context(ctx, &initial_perms))
-                    .map(|sanitized| {
-                        let ctx_json = serde_json::to_string_pretty(&sanitized)
-                            .unwrap_or_else(|_| sanitized.to_string());
-                        format!(
-                            "当前界面参考信息：\n{}",
-                            wrap_untrusted_content("ui_context", &ctx_json)
-                        )
-                    })
+                sanitized_ctx.as_ref().map(|sanitized| {
+                    let ctx_json = serde_json::to_string_pretty(sanitized)
+                        .unwrap_or_else(|_| sanitized.to_string());
+                    format!(
+                        "当前界面参考信息：\n{}",
+                        wrap_untrusted_content("ui_context", &ctx_json)
+                    )
+                })
             } else {
                 None
             };
@@ -242,15 +244,7 @@ impl AssistantOrchestrator {
                 })
             };
             let mut assembled = assemble(None);
-            let mut sampling = rp.preset.sampling.clone();
-            let base_provider = effective_chat_provider(provider);
-            // 防止预设中较小的 max_tokens（如 1400）压低有效输出保底导致思考模型或长回复被半截截断
-            if let Some(mt) = sampling.max_tokens
-                && mt < base_provider.provider.max_tokens
-            {
-                sampling.max_tokens = Some(base_provider.provider.max_tokens);
-            }
-            let eff_provider = base_provider.with_sampling_overrides(Some(sampling));
+            let eff_provider = resolve_rp_effective_provider(provider, rp.preset.sampling.clone());
             // Layer 5: HybridLlm 轻量精排（寒暄/短句零额外 LLM 调用；超时/异常/非法 JSON 保留本地 BM25）
             if rp
                 .lore_pack_metas
@@ -304,18 +298,40 @@ impl AssistantOrchestrator {
                         .find(|m| m.role == "user" && !m.content.trim().is_empty())
                         .map(|m| m.content.trim().to_string())
                 });
-                let base = "[工具结果已返回，仅供当前角色自然消化]\n请立刻直接以当前角色亲口说话的纯语言口吻回应用户刚才的问题：只讲对方真正在意的关键信息，严禁输出 Markdown 表格、键值对资料卡、分点总结或客服结尾反问（如“需要我再查一下吗”），也不要主动复述工具返回里的内部权限备注或空状态字段。";
+                let length_suffix =
+                    super::rp_assemble::build_reply_length_cue(config.reply_length, true)
+                        .map(|cue| format!("\n{cue}"))
+                        .unwrap_or_default();
+                let base = format!(
+                    "[工具结果已返回，仅供当前角色自然消化]\n请立刻直接以当前角色亲口说话的纯语言口吻回应用户刚才的问题：只挑最刺眼或最关键的 1–2 个点随口评，严禁逐楼点名汇总（不要“二楼说…四楼说…五楼说…”）、严禁输出 Markdown 表格、键值对资料卡、分点总结、读后感报告腔或客服结尾反问（如“需要我再查一下吗”），也不要主动复述工具返回里的内部权限备注或空状态字段。{length_suffix}"
+                );
                 Some(match trailing_preset_cue {
                     Some(cue) => format!("{base}\n{cue}"),
-                    None => base.to_string(),
+                    None => base,
                 })
             } else {
                 None
             };
-            if !user_image_parts.is_empty()
-                && let Some(idx) = target_user_idx
-            {
-                msgs[idx].images = user_image_parts;
+            if let Some(idx) = target_user_idx {
+                let mut turn_cues = Vec::new();
+                if tieba_ctx_on
+                    && let Some(anchor) = focus_anchor.as_deref()
+                {
+                    turn_cues.push(anchor.to_string());
+                }
+                if let Some(length_cue) =
+                    super::rp_assemble::build_reply_length_cue(config.reply_length, rp_active)
+                {
+                    turn_cues.push(length_cue.to_string());
+                }
+                if !turn_cues.is_empty() {
+                    msgs.insert(idx, LlmMessage::system(turn_cues.join("\n\n")));
+                    if !user_image_parts.is_empty() {
+                        msgs[idx + 1].images = user_image_parts;
+                    }
+                } else if !user_image_parts.is_empty() {
+                    msgs[idx].images = user_image_parts;
+                }
             }
             let trig = assembled.triggered_lore;
             // 按预设开关（tiebaTools / rpBuilder / webSearch）与钳制后的有效权限暴露工具表
@@ -340,7 +356,7 @@ impl AssistantOrchestrator {
                 current_turn,
             )
         } else {
-            let system_prompt = build_system_prompt_with_resolved_knowledge(
+            let mut system_prompt = build_system_prompt_with_resolved_knowledge(
                 config,
                 if resolved_knowledge.rendered_block.is_empty() {
                     None
@@ -351,6 +367,12 @@ impl AssistantOrchestrator {
                 playbook_guidance.as_deref(),
                 dynamic_capability_summary.as_deref(),
             );
+            if let Some(length_cue) =
+                super::rp_assemble::build_reply_length_cue(config.reply_length, false)
+            {
+                system_prompt.push_str("\n\n");
+                system_prompt.push_str(length_cue);
+            }
             let tool_list = Self::enabled_tools(&initial_perms);
             let eff_provider = effective_chat_provider(provider);
 
@@ -358,17 +380,21 @@ impl AssistantOrchestrator {
             msgs.push(LlmMessage::system(system_prompt));
             msgs.extend(history.iter().cloned());
 
-            let user_content = if let Some(ctx) = &req.context {
-                if let Some(sanitized) = sanitize_ui_context(ctx, &initial_perms) {
-                    let ctx_json = serde_json::to_string_pretty(&sanitized)
-                        .unwrap_or_else(|_| sanitized.to_string());
+            let user_content = if let Some(sanitized) = sanitized_ctx.as_ref() {
+                let ctx_json = serde_json::to_string_pretty(sanitized)
+                    .unwrap_or_else(|_| sanitized.to_string());
+                if let Some(anchor) = focus_anchor.as_deref() {
+                    format!(
+                        "{}\n\n{anchor}\n当前界面参考信息：\n{}",
+                        req.message,
+                        wrap_untrusted_content("ui_context", &ctx_json)
+                    )
+                } else {
                     format!(
                         "{}\n\n当前界面参考信息：\n{}",
                         req.message,
                         wrap_untrusted_content("ui_context", &ctx_json)
                     )
-                } else {
-                    req.message.clone()
                 }
             } else {
                 req.message.clone()
@@ -421,12 +447,15 @@ impl AssistantOrchestrator {
                 break 'chat_loop;
             }
             let remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
-            // RP 角色在工具结果返回后的续写轮次，临时附加近场口吻锚定（不写入历史、不落库），防止原始 JSON 把模型拉回客服表格
+            // RP 角色在工具结果返回后的续写轮次，将近场口吻锚定附加到最后一条 tool 消息末尾（不写入历史、不落库，且绝不在 tool 后插入 user 破坏严格工具协议）
             let post_tool_ephemeral = if let Some(cue) = rp_post_tool_cue.as_deref()
                 && messages.last().is_some_and(|m| m.role == "tool")
             {
                 let mut cloned = messages.clone();
-                cloned.push(LlmMessage::user(cue.to_string()));
+                if let Some(last_tool) = cloned.last_mut() {
+                    last_tool.content.push_str("\n\n[角色回复提醒]\n");
+                    last_tool.content.push_str(cue);
+                }
                 Some(cloned)
             } else {
                 None
@@ -635,6 +664,9 @@ impl AssistantOrchestrator {
                     ));
                     continue;
                 };
+                let mut call = call;
+                call.arguments = sanitize_readonly_tool_arguments(tool_spec, &call.arguments);
+                let input_summary = summarize_tool_input(&call.name, &call.arguments);
 
                 // 预设未开启的工具组即使被模型臆造调用也不得执行
                 let group_enabled = if Self::is_rp_builder_tool(&call.name) {
@@ -1168,26 +1200,25 @@ impl AssistantOrchestrator {
             }
         }
 
-        // 若已执行工具（或达到轮次上限）但模型最后一轮未产出正文，自动追加一次禁工具的终结汇总回合
+        // 若已执行工具（或达到轮次上限）但模型最后一轮未产出正文，将 tool_calls / tool 消息拍平为纯文本上下文再发起禁工具汇总回合，
+        // 避免 DeepSeek / OpenAI / Anthropic 等网关因「tools=[] 但历史含 tool_calls」直接 400 并跌回机械清单。
         if needs_final_synthesis && final_content.trim().is_empty() {
-            if let Some(cue) = rp_post_tool_cue.as_deref() {
-                messages.push(LlmMessage::user(cue));
-            } else {
-                messages.push(LlmMessage::user(
-                    "请停止继续调用工具，严格基于上面已经获取的工具结果，用清晰、结构化的中文 Markdown 直接向用户汇报完整分析结论与建议（切勿在正文中提及内部英文工具名）。",
-                ));
-            }
-            let synth_remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
-            let synth_resp = if synth_remaining.is_zero() {
-                budget_stop_notice = Some(
-                    "本次对话处理时间已达上限（240 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
-                        .to_string(),
-                );
-                None
-            } else {
-                match tokio::time::timeout(
+            let synth_cue = rp_post_tool_cue.as_deref().unwrap_or(
+                "请停止继续调用工具，严格基于上面已经获取的工具结果，用清晰、自然的中文直接向用户汇报完整分析结论与建议（切勿在正文中提及内部英文工具名）。",
+            );
+            let mut synth_messages = build_tool_free_synthesis_messages(&messages, synth_cue);
+            for attempt in 0..2 {
+                let synth_remaining = MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
+                if synth_remaining.is_zero() {
+                    budget_stop_notice = Some(
+                        "本次对话处理时间已达上限（240 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
+                            .to_string(),
+                    );
+                    break;
+                }
+                let synth_resp = match tokio::time::timeout(
                     synth_remaining,
-                    call_llm_round(llm, &effective_provider, &messages, &[], stream_tx),
+                    call_llm_round(llm, &effective_provider, &synth_messages, &[], stream_tx),
                 )
                 .await
                 {
@@ -1196,38 +1227,63 @@ impl AssistantOrchestrator {
                             "本次对话处理时间已达上限（240 秒），已安全中止最终汇总轮次。以下为已收集的结果，请缩小范围后重试。"
                                 .to_string(),
                         );
-                        None
+                        break;
                     }
                     Ok(Ok(r)) => Some((r.content, r.thinking.unwrap_or_default())),
                     Ok(Err(err))
-                        if has_message_images(&messages)
+                        if has_message_images(&synth_messages)
                             && looks_like_vision_unsupported_error(&err) =>
                     {
-                        strip_images_with_notice(&mut messages);
+                        tracing::warn!(
+                            attempt,
+                            error = %err,
+                            "最终汇总阶段当前模型不支持直接传入图片，已自动降级为纯文本重试"
+                        );
+                        strip_images_with_notice(&mut synth_messages);
                         let retry_remaining =
                             MAX_CHAT_WALL_CLOCK.saturating_sub(chat_started.elapsed());
-                        tokio::time::timeout(
+                        match tokio::time::timeout(
                             retry_remaining,
-                            call_llm_round(llm, &effective_provider, &messages, &[], stream_tx),
+                            call_llm_round(
+                                llm,
+                                &effective_provider,
+                                &synth_messages,
+                                &[],
+                                stream_tx,
+                            ),
                         )
                         .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .map(|r| (r.content, r.thinking.unwrap_or_default()))
+                        {
+                            Ok(Ok(r)) => Some((r.content, r.thinking.unwrap_or_default())),
+                            Ok(Err(retry_err)) => {
+                                tracing::warn!(
+                                    attempt,
+                                    error = %retry_err,
+                                    "最终汇总阶段纯文本重试失败"
+                                );
+                                None
+                            }
+                            Err(_) => None,
+                        }
                     }
-                    Ok(Err(_)) => None,
-                }
-            };
-            if let Some((synth_content, synth_thinking)) = synth_resp {
-                if !synth_thinking.trim().is_empty() {
-                    thinking_parts.push(synth_thinking);
-                }
-                let stripped = super::dsml_filter::extract_and_strip_leaked_tool_markup(
-                    &synth_content,
-                    &[],
-                );
-                if !stripped.cleaned_text.trim().is_empty() {
-                    final_content = stripped.cleaned_text;
+                    Ok(Err(err)) => {
+                        tracing::warn!(attempt, error = %err, "最终汇总阶段调用模型失败");
+                        None
+                    }
+                };
+                if let Some((synth_content, synth_thinking)) = synth_resp {
+                    if !synth_thinking.trim().is_empty() {
+                        thinking_parts.push(synth_thinking);
+                    }
+                    let stripped = super::dsml_filter::extract_and_strip_leaked_tool_markup(
+                        &synth_content,
+                        &[],
+                    );
+                    if !stripped.cleaned_text.trim().is_empty() {
+                        final_content = stripped.cleaned_text;
+                        break;
+                    }
+                    tracing::warn!(attempt, "最终汇总阶段返回空正文");
                 }
             }
         }
@@ -1409,4 +1465,533 @@ async fn hybrid_rerank_picks(
         .take(max_k)
         .collect();
     Some(picks)
+}
+
+/// 仅对严格只读（且非元调度 `invoke_app_api`）工具执行容错清洗：
+/// 1) 将常见只读别名（如 `thread_id -> tid`、`pn -> page`）映射到 schema 声明字段；
+/// 2) 去掉非必填的 `null` 字段；
+/// 3) 将数字字符串 / 布尔字符串按 schema 类型安全强转；
+/// 4) 若所有必填字段已齐备，剥离模型顺手多传的无害未声明只读上下文键（如 `get_thread_posts` 多传 `fid`/`only_lz`）。
+///
+/// 写操作、巡检执行、规则修改与 `invoke_app_api` 绝不经过宽松剥离，保持 `validate_tool_arguments` 100% 严格。
+fn sanitize_readonly_tool_arguments(tool_spec: &AssistantToolSpec, args: &Value) -> Value {
+    if tool_spec.name == "invoke_app_api" {
+        return args.clone();
+    }
+    let is_readonly = matches!(tool_spec.domain, AssistantPermissionDomain::BrowseRead);
+    if !is_readonly {
+        return args.clone();
+    }
+    let Some(obj) = args.as_object() else {
+        return args.clone();
+    };
+    let Some(props) = tool_spec
+        .parameters
+        .get("properties")
+        .and_then(Value::as_object)
+    else {
+        return args.clone();
+    };
+    let required: HashSet<&str> = tool_spec
+        .parameters
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+
+    const READ_ALIASES: &[(&str, &str)] = &[
+        ("thread_id", "tid"),
+        ("post_id", "pid"),
+        ("forum_id", "fid"),
+        ("forum_name", "fname"),
+        ("kw", "fname"),
+        ("pn", "page"),
+        ("page_num", "page"),
+        ("page_no", "page"),
+    ];
+
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        if let Some(schema) = props.get(k) {
+            if v.is_null() && !required.contains(k.as_str()) {
+                continue;
+            }
+            out.insert(k.clone(), coerce_json_value(v, schema));
+        }
+    }
+    for (alias, canonical) in READ_ALIASES {
+        if out.contains_key(*canonical) {
+            continue;
+        }
+        if let Some(schema) = props.get(*canonical)
+            && let Some(v) = obj.get(*alias)
+        {
+            if v.is_null() && !required.contains(*canonical) {
+                continue;
+            }
+            out.insert((*canonical).to_string(), coerce_json_value(v, schema));
+        }
+    }
+
+    let all_required_present = required.iter().all(|req| out.contains_key(*req));
+    if all_required_present && (!out.is_empty() || obj.is_empty()) {
+        Value::Object(out)
+    } else {
+        args.clone()
+    }
+}
+
+fn coerce_json_value(v: &Value, schema: &Value) -> Value {
+    let expected = schema.get("type").and_then(Value::as_str);
+    match (expected, v) {
+        (Some("integer"), Value::String(s)) => {
+            if let Ok(n) = s.trim().parse::<i64>() {
+                Value::from(n)
+            } else {
+                v.clone()
+            }
+        }
+        (Some("number"), Value::String(s)) => {
+            if let Ok(n) = s.trim().parse::<f64>()
+                && n.is_finite()
+            {
+                serde_json::Number::from_f64(n)
+                    .map(Value::Number)
+                    .unwrap_or_else(|| v.clone())
+            } else {
+                v.clone()
+            }
+        }
+        (Some("boolean"), Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" => Value::Bool(true),
+            "false" | "0" => Value::Bool(false),
+            _ => v.clone(),
+        },
+        _ => v.clone(),
+    }
+}
+
+/// 将包含 `assistant(tool_calls)` 与 `role="tool"` 的对话历史无损拍平为纯文本对话，
+/// 确保最终无工具汇总调用（`tools = &[]`）在所有 OpenAI / DeepSeek / Anthropic / Gemini 网关上 100% 合法，
+/// 且保留通过 `inspect_images` 注入的视觉图片与严格 `user / assistant` 交替顺序。
+fn build_tool_free_synthesis_messages(
+    messages: &[LlmMessage],
+    synth_instruction: &str,
+) -> Vec<LlmMessage> {
+    let mut out: Vec<LlmMessage> = Vec::with_capacity(messages.len() + 2);
+    let mut evidence_chunks: Vec<String> = Vec::new();
+    let mut collected_images: Vec<crate::llm::LlmImagePart> = Vec::new();
+
+    for msg in messages {
+        match msg.role.as_str() {
+            "system" => out.push(LlmMessage::system(msg.content.clone())),
+            "tool" => {
+                let name = msg.tool_name.as_deref().unwrap_or("tool");
+                let snippet: String = msg.content.chars().take(4000).collect();
+                evidence_chunks.push(format!("[工具结果: {name}]\n{snippet}"));
+            }
+            "assistant" => {
+                if !msg.tool_calls.is_empty() {
+                    if !msg.content.trim().is_empty() {
+                        evidence_chunks.push(format!("[阶段草稿]\n{}", msg.content.trim()));
+                    }
+                    continue;
+                }
+                if !msg.content.trim().is_empty() {
+                    out.push(LlmMessage::assistant(msg.content.clone()));
+                }
+            }
+            "user" => {
+                if !msg.images.is_empty() {
+                    collected_images.extend(msg.images.iter().cloned());
+                }
+                if msg.content.starts_with("以上是 ") && msg.content.contains("查看的图片") {
+                    continue;
+                }
+                if out.last().is_some_and(|m| m.role == "user") {
+                    if let Some(last) = out.last_mut() {
+                        last.content.push_str("\n\n");
+                        last.content.push_str(&msg.content);
+                    }
+                } else {
+                    out.push(LlmMessage::user(msg.content.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if out.last().is_some_and(|m| m.role == "user") {
+        out.push(LlmMessage::assistant("我已查看到相关资料，下面直接回复。"));
+    }
+
+    let mut final_user = String::new();
+    if !evidence_chunks.is_empty() {
+        final_user.push_str("【本轮已获取的实时查证资料】\n");
+        final_user.push_str(&evidence_chunks.join("\n\n"));
+        final_user.push_str("\n\n");
+    }
+    final_user.push_str(synth_instruction);
+
+    let msg = if collected_images.is_empty() {
+        LlmMessage::user(final_user)
+    } else {
+        LlmMessage::user(final_user).with_images(collected_images)
+    };
+    out.push(msg);
+    out
+}
+
+/// 从已脱敏的界面上下文中提取当前实时焦点页锚点，紧邻最新用户消息插入，
+/// 避免 RP 或长对话模式下聊天记录里上一位用户/旧帖子覆盖当前正在查看的目标。
+pub(crate) fn build_live_focus_anchor(ctx: &serde_json::Value) -> Option<String> {
+    let obj = ctx.as_object()?;
+    let page = obj.get("page").and_then(|v| v.as_str()).unwrap_or("");
+    if page == "user_profile"
+        && let Some(profile) = obj.get("profile").and_then(|v| v.as_object())
+    {
+        let display = profile
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| profile.get("nick_name").and_then(|v| v.as_str()))
+            .or_else(|| profile.get("user_name").and_then(|v| v.as_str()))
+            .or_else(|| profile.get("query").and_then(|v| v.as_str()))
+            .unwrap_or("当前用户");
+        let mut details: Vec<String> = Vec::new();
+        if let Some(uid) = profile
+            .get("user_id")
+            .and_then(|v| v.as_i64())
+            .filter(|&n| n > 0)
+        {
+            details.push(format!("uid={uid}"));
+        }
+        if let Some(p) = profile
+            .get("portrait")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            details.push(format!("portrait={p}"));
+        }
+        if let Some(un) = profile
+            .get("user_name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != display)
+        {
+            details.push(format!("用户名={un}"));
+        }
+        if let Some(age) = profile
+            .get("tb_age")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            details.push(format!("吧龄={age}"));
+        }
+        if let Some(ip) = profile
+            .get("ip_location")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            details.push(format!("IP属地={ip}"));
+        }
+        let is_self = profile
+            .get("is_self")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        details.push(if is_self {
+            "身份=当前登录账号本人".to_string()
+        } else {
+            "身份=他人账号".to_string()
+        });
+        return Some(format!(
+            "[当前页面焦点] 用户正在查看贴吧个人资料：{display}（{}）。若本轮提及“这个人/TA/这个号/我的资料/帮我看看”，一律以当前焦点用户为准，勿沿用前文已切换的旧用户。",
+            details.join("，")
+        ));
+    }
+    if page == "mine"
+        && let Some(acc) = obj.get("current_account").and_then(|v| v.as_object())
+    {
+        let display = acc
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("当前登录账号");
+        let portrait = acc.get("portrait").and_then(|v| v.as_str()).unwrap_or("");
+        return Some(format!(
+            "[当前页面焦点] 用户正在“我的”页面（当前登录账号：{display}{}）。若本轮提及“我/我的资料/自己这个号”，以此账号为准。",
+            if portrait.is_empty() {
+                String::new()
+            } else {
+                format!("，portrait={portrait}")
+            }
+        ));
+    }
+    if let Some(tid) = obj.get("tid").and_then(|v| v.as_i64()).filter(|&n| n > 0) {
+        let title = obj
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let fid = obj.get("fid").and_then(|v| v.as_i64()).filter(|&n| n > 0);
+        return Some(match (fid, title.is_empty()) {
+            (Some(f), false) => {
+                format!("[当前页面焦点] 用户正在查看帖子：tid={tid}（fid={f}，标题={title}）。")
+            }
+            (Some(f), true) => format!("[当前页面焦点] 用户正在查看帖子：tid={tid}（fid={f}）。"),
+            (None, false) => {
+                format!("[当前页面焦点] 用户正在查看帖子：tid={tid}（标题={title}）。")
+            }
+            (None, true) => format!("[当前页面焦点] 用户正在查看帖子：tid={tid}。"),
+        });
+    }
+    if let Some(fid) = obj.get("fid").and_then(|v| v.as_i64()).filter(|&n| n > 0) {
+        let fname = obj
+            .get("fname")
+            .and_then(|v| v.as_str())
+            .or_else(|| obj.get("title").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .trim();
+        return Some(if fname.is_empty() {
+            format!("[当前页面焦点] 用户正在查看贴吧：fid={fid}。")
+        } else {
+            format!("[当前页面焦点] 用户正在查看贴吧：{fname}（fid={fid}）。")
+        });
+    }
+    None
+}
+
+const MIN_PRESET_NON_THINKING_MAX_TOKENS: u32 = 256;
+
+/// 计算 RP 会话实际使用的模型采样参数：
+/// - 思考模型保留 `MIN_THINKING_CHAT_MAX_TOKENS` 保底，避免思考链把正文截断；
+/// - 非思考模型尊重角色预设显式配置的 `max_tokens`（仅做 256 最低安全保护），不再强行顶回 4096。
+fn resolve_rp_effective_provider(
+    provider: &ResolvedProvider,
+    mut sampling: tieba_prime_domain::RpSamplingParams,
+) -> ResolvedProvider {
+    let base_provider = effective_chat_provider(provider);
+    if let Some(mt) = sampling.max_tokens {
+        if provider.provider.thinking_effort != tieba_prime_domain::ThinkingEffort::Off {
+            if mt < base_provider.provider.max_tokens {
+                sampling.max_tokens = Some(base_provider.provider.max_tokens);
+            }
+        } else {
+            sampling.max_tokens = Some(mt.max(MIN_PRESET_NON_THINKING_MAX_TOKENS));
+        }
+    }
+    base_provider.with_sampling_overrides(Some(sampling))
+}
+
+#[cfg(test)]
+mod chat_sanitization_tests {
+    use super::*;
+    use crate::llm::LlmToolCall;
+    use serde_json::json;
+
+    #[test]
+    fn sanitize_readonly_get_thread_posts_drops_extra_keys_and_coerces_tid() {
+        let spec = AssistantToolSpec {
+            name: "get_thread_posts".to_string(),
+            description: String::new(),
+            domain: AssistantPermissionDomain::BrowseRead,
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "tid": { "type": "integer" },
+                    "page": { "type": "integer" }
+                },
+                "required": ["tid"]
+            }),
+        };
+        let raw = json!({
+            "tid": "11146891934",
+            "page": null,
+            "fid": 28239424,
+            "fname": "小王避难所",
+            "only_lz": false
+        });
+        let cleaned = sanitize_readonly_tool_arguments(&spec, &raw);
+        assert_eq!(cleaned, json!({ "tid": 11146891934_i64 }));
+        assert!(validate_tool_arguments(&spec, &cleaned).is_ok());
+    }
+
+    #[test]
+    fn sanitize_never_relaxes_write_or_meta_tools() {
+        let spec = AssistantToolSpec {
+            name: "ban_user".to_string(),
+            description: String::new(),
+            domain: AssistantPermissionDomain::ModerationWrite,
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "fid": { "type": "integer" },
+                    "portrait": { "type": "string" }
+                },
+                "required": ["fid", "portrait"]
+            }),
+        };
+        let raw = json!({ "fid": 1, "portrait": "tb.1.x", "extra_hack": true });
+        let cleaned = sanitize_readonly_tool_arguments(&spec, &raw);
+        assert_eq!(cleaned, raw);
+        assert!(validate_tool_arguments(&spec, &cleaned).is_err());
+    }
+
+    #[test]
+    fn build_tool_free_synthesis_messages_removes_tool_roles_and_keeps_alternation() {
+        let msgs = vec![
+            LlmMessage::system("sys"),
+            LlmMessage::user("看看贴吧风评"),
+            LlmMessage::assistant_with_tools(
+                String::new(),
+                vec![LlmToolCall {
+                    id: "c1".into(),
+                    name: "search_threads".into(),
+                    arguments: json!({ "q": "儿子" }),
+                }],
+            ),
+            LlmMessage::tool_result("c1", "search_threads", "{\"items\":[]}"),
+        ];
+        let flat = build_tool_free_synthesis_messages(&msgs, "直接用口语回答");
+        assert!(
+            flat.iter()
+                .all(|m| m.role != "tool" && m.tool_calls.is_empty())
+        );
+        assert_eq!(flat.last().unwrap().role, "user");
+        assert!(flat.last().unwrap().content.contains("search_threads"));
+        for pair in flat.windows(2) {
+            assert!(!(pair[0].role == "user" && pair[1].role == "user"));
+        }
+    }
+
+    #[test]
+    fn build_live_focus_anchor_covers_profile_self_mine_thread_and_forum() {
+        let self_profile = build_live_focus_anchor(&json!({
+            "page": "user_profile",
+            "profile": {
+                "display_name": "正义的路人",
+                "user_id": 123456,
+                "portrait": "tb.1.self",
+                "tb_age": "6.2",
+                "ip_location": "北京",
+                "is_self": true
+            }
+        }))
+        .expect("self profile anchor");
+        assert!(self_profile.contains("正义的路人"));
+        assert!(self_profile.contains("uid=123456"));
+        assert!(self_profile.contains("当前登录账号本人"));
+        assert!(self_profile.contains("勿沿用前文已切换的旧用户"));
+
+        let mine = build_live_focus_anchor(&json!({
+            "page": "mine",
+            "current_account": {
+                "display_name": "小号甲",
+                "portrait": "tb.1.me"
+            }
+        }))
+        .expect("mine anchor");
+        assert!(mine.contains("小号甲"));
+        assert!(mine.contains("tb.1.me"));
+
+        let thread = build_live_focus_anchor(&json!({
+            "page": "thread",
+            "tid": 9988,
+            "fid": 77,
+            "title": "测试贴"
+        }))
+        .expect("thread anchor");
+        assert!(thread.contains("tid=9988"));
+        assert!(thread.contains("测试贴"));
+
+        let forum = build_live_focus_anchor(&json!({
+            "page": "forum",
+            "fid": 77,
+            "fname": "小王避难所"
+        }))
+        .expect("forum anchor");
+        assert!(forum.contains("小王避难所"));
+        assert!(forum.contains("fid=77"));
+    }
+
+    #[test]
+    fn resolve_rp_effective_provider_respects_preset_max_tokens_for_non_thinking_but_protects_thinking()
+    {
+        use tieba_prime_domain::{ModelProtocol, ModelProvider, RpSamplingParams, ThinkingEffort};
+
+        let make_provider = |effort: ThinkingEffort| ResolvedProvider {
+            provider: ModelProvider {
+                id: "p1".into(),
+                name: "test".into(),
+                protocol: ModelProtocol::OpenAiCompat,
+                base_url: "https://example.com/v1".into(),
+                model_name: "test-model".into(),
+                has_api_key: true,
+                extra_headers: vec![],
+                supports_vision: false,
+                supports_tools: true,
+                thinking_effort: effort,
+                max_tokens: 2048,
+                temperature: 0.7,
+                timeout_secs: 60,
+                enabled: true,
+                updated_at: chrono::Utc::now(),
+            },
+            secret_key: Some("sk-test".into()),
+            sampling_overrides: None,
+        };
+
+        let preset_short = RpSamplingParams {
+            max_tokens: Some(500),
+            ..Default::default()
+        };
+
+        let eff_max = |p: &ResolvedProvider| {
+            p.sampling_overrides
+                .as_ref()
+                .and_then(|s| s.max_tokens)
+                .unwrap_or(p.provider.max_tokens)
+        };
+
+        // 非思考模型：尊重预设的 500，不再强行拉到 4096
+        let non_thinking =
+            resolve_rp_effective_provider(&make_provider(ThinkingEffort::Off), preset_short.clone());
+        assert_eq!(eff_max(&non_thinking), 500);
+
+        // 非思考模型设极小值时保底 256
+        let tiny = resolve_rp_effective_provider(
+            &make_provider(ThinkingEffort::Off),
+            RpSamplingParams {
+                max_tokens: Some(64),
+                ..Default::default()
+            },
+        );
+        assert_eq!(eff_max(&tiny), 256);
+
+        // 思考模型：保留思考链保底，防止正文被截断
+        let thinking =
+            resolve_rp_effective_provider(&make_provider(ThinkingEffort::Medium), preset_short);
+        assert!(eff_max(&thinking) >= super::super::MIN_THINKING_CHAT_MAX_TOKENS);
+    }
+
+    #[test]
+    fn reply_length_cue_enforces_concise_default_and_respects_detailed() {
+        use super::super::rp_assemble::build_reply_length_cue;
+        use tieba_prime_domain::AssistantReplyLength;
+
+        let short_rp = build_reply_length_cue(AssistantReplyLength::Short, true).unwrap();
+        assert!(short_rp.contains("1–3 句"));
+        assert!(short_rp.contains("严禁逐楼点名"));
+
+        let short_plain = build_reply_length_cue(AssistantReplyLength::Short, false).unwrap();
+        assert!(short_plain.contains("2–4 句"));
+
+        let balanced_rp = build_reply_length_cue(AssistantReplyLength::Balanced, true).unwrap();
+        assert!(balanced_rp.contains("自然适中"));
+        assert!(build_reply_length_cue(AssistantReplyLength::Balanced, false).is_none());
+        assert!(build_reply_length_cue(AssistantReplyLength::Detailed, true).is_none());
+        assert!(build_reply_length_cue(AssistantReplyLength::Detailed, false).is_none());
+    }
 }

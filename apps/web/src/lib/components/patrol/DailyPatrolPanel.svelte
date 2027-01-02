@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
   import { isImeComposing } from '$lib/utils/keyboard';
   import BookMarked from 'lucide-svelte/icons/book-marked';
@@ -374,18 +375,15 @@
   <section class="rounded-2xl border border-line bg-panel p-4">
     <div class="flex flex-wrap items-center gap-2.5">
       {#if !lockedForum}
-        <select
-          class="field h-8 w-auto min-w-[144px] px-2.5 text-sm font-medium"
-          aria-label="选择贴吧"
-          data-testid="rules-forum-select"
+        <Select
+          class="h-8 w-auto min-w-[144px] px-2.5 text-sm font-medium"
+          ariaLabel="选择贴吧"
+          title="选择贴吧"
+          testId="rules-forum-select"
           value={selectedFid}
-          onchange={(e) => (selectedFid = Number((e.currentTarget as HTMLSelectElement).value))}
-        >
-          {#each managedForums as f (f.fid)}
-            <option value={f.fid}>{forumTitle(f.fname)}</option>
-          {/each}
-          <option value={0}>全局默认</option>
-        </select>
+          options={[...managedForums.map((f) => ({ value: f.fid, label: forumTitle(f.fname) })), { value: 0, label: '全局默认' }]}
+          onchange={(v) => (selectedFid = Number(v))}
+        />
       {:else}
         <h2 class="text-sm font-semibold text-ink">{forumTitle(lockedForum.fname)}</h2>
       {/if}

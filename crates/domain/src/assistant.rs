@@ -312,6 +312,20 @@ fn default_assistant_character_id() -> String {
     crate::DEFAULT_ASSISTANT_CHARACTER_ID.to_string()
 }
 
+/// 助手回复篇幅档位（默认 `Short`：日常聊天短平快，避免写成汇报长文）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AssistantReplyLength {
+    /// 简短闲聊（默认）：1–3 句贴吧唠嗑节奏，看帖抓 1–2 个要点随口评，不写报告
+    #[default]
+    Short,
+    /// 适中：正常展开，有理有据但不啰嗦
+    Balanced,
+    /// 详聊：允许充分铺陈细节、长文分析与多轮推演
+    Detailed,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AssistantConfig {
@@ -325,6 +339,9 @@ pub struct AssistantConfig {
     pub cross_chat_recall_enabled: bool,
     #[serde(default)]
     pub thinking_display_policy: Option<String>,
+    /// 回复篇幅档位（默认 `Short`，告别汇报式长篇大论）
+    #[serde(default)]
+    pub reply_length: AssistantReplyLength,
     /// 会话未显式选择角色时使用的角色卡
     #[serde(default = "default_assistant_character_id")]
     pub default_character_id: String,
@@ -347,6 +364,7 @@ impl Default for AssistantConfig {
             memory_enabled: true,
             cross_chat_recall_enabled: true,
             thinking_display_policy: None,
+            reply_length: AssistantReplyLength::default(),
             default_character_id: default_assistant_character_id(),
         }
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import {
     applyBanReasonChoice,
     BAN_REASON_CUSTOM,
@@ -59,8 +60,13 @@
     }
   });
 
-  function handleSelectChange(e: Event) {
-    const choice = (e.currentTarget as HTMLSelectElement).value;
+  const reasonOptions = $derived([
+    { value: '', label: '不填理由（默认）' },
+    ...NATIVE_BAN_REASONS.map((preset) => ({ value: preset, label: preset })),
+    { value: BAN_REASON_CUSTOM, label: '自定义理由…' },
+  ]);
+
+  function handleSelectChange(choice: string) {
     const next = applyBanReasonChoice(choice, customDraft);
     customMode = next.isCustom;
     lastSeenValue = next.value;
@@ -82,21 +88,17 @@
   {#if label}
     <label for={selectId} class="text-sm text-ink-2">{label}</label>
   {/if}
-  <select
+  <Select
     id={selectId}
-    class="field w-full min-w-0"
-    aria-label={label ? undefined : '封禁理由'}
-    data-testid={`${testId}-select`}
+    class="w-full min-w-0"
+    ariaLabel={label ? undefined : '封禁理由'}
+    title="选择封禁理由"
+    testId={`${testId}-select`}
     value={selected}
+    options={reasonOptions}
     {disabled}
     onchange={handleSelectChange}
-  >
-    <option value="">不填理由（默认）</option>
-    {#each NATIVE_BAN_REASONS as preset (preset)}
-      <option value={preset}>{preset}</option>
-    {/each}
-    <option value={BAN_REASON_CUSTOM}>自定义理由…</option>
-  </select>
+  />
   {#if customMode}
     <input
       bind:this={customInputEl}

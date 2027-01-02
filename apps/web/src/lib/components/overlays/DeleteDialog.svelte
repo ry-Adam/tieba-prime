@@ -49,7 +49,13 @@
         missed ? `内容已删除，但封禁失败${blockErr}` : `已${done}`,
         missed ? 'danger' : 'success',
         missed
-          ? { label: '去封禁', run: () => ui.openProfile(target.portrait, true) }
+          ? {
+              label: '去封禁',
+              run: () => {
+                data.seedUser({ portrait: target.portrait, nick_name: target.authorName });
+                ui.openProfile(target.portrait, true);
+              },
+            }
           : { label: '恢复内容', run: () => void recover({ fid, tid, pid: whole ? null : pid }) },
       );
     } catch (e) {

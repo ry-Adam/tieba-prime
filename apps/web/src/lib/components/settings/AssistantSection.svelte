@@ -1,12 +1,20 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { api, errorText } from '$lib/api';
+  import { assistant } from '$lib/stores/assistant.svelte';
   import { assistantRp } from '$lib/stores/assistant-rp.svelte';
   import { data } from '$lib/stores/data.svelte';
   import { ui } from '$lib/stores/ui.svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
-  import type { AssistantPermissionDomain, PermissionPolicy } from '$lib/types';
+  import type { AssistantPermissionDomain, AssistantReplyLength, PermissionPolicy } from '$lib/types';
+
+  const REPLY_LENGTH_OPTIONS: Array<{ value: AssistantReplyLength; label: string; desc: string }> = [
+    { value: 'short', label: '短聊（默认）', desc: '1–3 句口语接茬，看帖抓重点，告别汇报长文' },
+    { value: 'balanced', label: '适中', desc: '1–2 段自然展开，适合正常讨论' },
+    { value: 'detailed', label: '详聊', desc: '不限制篇幅，适合长文分析或深度推演' },
+  ];
   import { permissionDomain } from '$lib/utils/labels';
   import SearchableSelect from '../ai/SearchableSelect.svelte';
   import { characterAvatarUrl, characterOption, type SearchableOption } from '../ai/rp-display';
@@ -124,19 +132,21 @@
 
   <Section title="聊天显示">
     <Field label="思考过程（CoT）">
-      <select
-        class="field w-full px-2.5 py-2 text-sm sm:max-w-xs"
+      <Select
+        class="w-full px-2.5 py-2 text-sm sm:max-w-xs"
+        title="思考过程（CoT）显示"
         value={config.thinking_display_policy ?? 'follow_preset'}
+        options={[
+          { value: 'follow_preset', label: '跟随预设（推荐）' },
+          { value: 'always_hide', label: '始终隐藏' },
+          { value: 'always_collapse', label: '始终折叠' },
+        ]}
         disabled={saving}
-        onchange={(event) => {
-          const policy = event.currentTarget.value;
+        onchange={(v) => {
+          const policy = String(v);
           void saveLocked((c) => (c.thinking_display_policy = policy));
         }}
-      >
-        <option value="follow_preset">跟随预设（推荐）</option>
-        <option value="always_hide">始终隐藏</option>
-        <option value="always_collapse">始终折叠</option>
-      </select>
+      />
     </Field>
   </Section>
 
@@ -222,6 +232,33 @@
           </div>
         </article>
       {/if}
+    </div>
+  </Section>
+
+  <Section title="回复篇幅">
+    <p class="mb-2.5 text-xs text-ink-3">控制 AI 助手与角色卡的默认说话节奏，也可在聊天输入框上方随时切换。</p>
+    <div class="grid gap-2 sm:grid-cols-3" data-testid="settings-reply-length">
+      {#each REPLY_LENGTH_OPTIONS as opt (opt.value)}
+        <button
+          type="button"
+          class="flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-colors {(config.reply_length ?? 'short') === opt.value
+            ? 'border-accent bg-accent-soft/60 text-ink'
+            : 'border-line bg-raised/50 text-ink-2 hover:border-line-strong hover:text-ink'}"
+          disabled={saving}
+          aria-pressed={(config.reply_length ?? 'short') === opt.value}
+          onclick={async () => {
+            await saveLocked((c) => {
+              c.reply_length = opt.value;
+            });
+            if (assistant.assistantConfig && data.assistant.value) {
+              assistant.assistantConfig = data.assistant.value;
+            }
+          }}
+        >
+          <span class="text-sm font-medium {(config.reply_length ?? 'short') === opt.value ? 'text-accent-text' : 'text-ink'}">{opt.label}</span>
+          <span class="mt-0.5 text-[11px] leading-snug text-ink-3">{opt.desc}</span>
+        </button>
+      {/each}
     </div>
   </Section>
 

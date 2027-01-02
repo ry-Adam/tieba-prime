@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import ArrowDown from 'lucide-svelte/icons/arrow-down';
   import { uniqueKey } from '$lib/utils/dedupe';
   import ArrowUp from 'lucide-svelte/icons/arrow-up';
@@ -93,10 +94,10 @@
             <div class="grid gap-2 @lg:grid-cols-3">
               <Field label="步骤名称"><input class="field h-7 px-2 text-xs" bind:value={step.name} /></Field>
               <Field label="作用">
-                <select class="field h-7 px-2 text-xs" bind:value={step.role}>{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
+                <Select class="h-7 w-full px-2 text-xs" title="选择步骤作用" bind:value={step.role} options={ROLES} />
               </Field>
               <Field label="放在哪里">
-                <select class="field h-7 px-2 text-xs" bind:value={step.pinned_position}>{#each POSITIONS as p (p.value)}<option value={p.value}>{p.label}</option>{/each}</select>
+                <Select class="h-7 w-full px-2 text-xs" title="选择放置位置" bind:value={step.pinned_position} options={POSITIONS} />
               </Field>
             </div>
             <Field label="内容"><textarea class="field px-2 py-1.5 text-xs" rows="4" bind:value={step.content} placeholder="用自然的话告诉模型怎么判断"></textarea></Field>

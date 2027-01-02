@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { tick, untrack } from 'svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
   import BookMarked from 'lucide-svelte/icons/book-marked';
@@ -221,20 +222,20 @@
 
     <div class="flex flex-wrap items-center gap-2">
       <label class="text-xs text-ink-3" for="inspect-preset">策略方案</label>
-      <select
+      <Select
         id="inspect-preset"
-        class="field h-8 w-auto min-w-44 text-xs"
+        class="h-8 w-auto min-w-44 text-xs"
+        title="选择策略方案"
         bind:value={selectedPresetId}
+        options={[
+          { value: '', label: '自动使用当前生效方案' },
+          ...presets.map((p) => ({ value: p.id, label: `${p.name}${p.dry_run ? '（演练）' : ''}` })),
+        ]}
         onchange={() => {
           userPickedPreset = true;
           void run(false);
         }}
-      >
-        <option value="">自动使用当前生效方案</option>
-        {#each presets as p, __i (uniqueKey(p.id, __i))}
-          <option value={p.id}>{p.name}{p.dry_run ? '（演练）' : ''}</option>
-        {/each}
-      </select>
+      />
       <button
         type="button"
         class="btn btn-quiet ml-auto h-8 px-2.5 text-xs"

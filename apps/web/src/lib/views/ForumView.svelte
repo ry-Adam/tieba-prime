@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import ArrowLeft from 'lucide-svelte/icons/arrow-left';
+  import Sparkles from 'lucide-svelte/icons/sparkles';
   import Ellipsis from 'lucide-svelte/icons/ellipsis';
   import Plus from 'lucide-svelte/icons/plus';
   import { openWebUrl, webUrl } from '$lib/actions';
@@ -420,10 +421,24 @@
     {#if requestedModSection}
       <section class="mx-auto max-w-4xl max-md:px-3.5" aria-labelledby={`forum-mod-title-${tab.id}`}>
         <header class="sticky top-0 z-20 border-b border-line bg-bg/95 py-3 backdrop-blur-md max-md:bg-panel/95 max-md:pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
-          <button type="button" class="btn btn-quiet min-h-9 max-w-full gap-1.5 px-2 text-sm" onclick={backToFeed}>
-            <ArrowLeft size={16} class="shrink-0" />
-            <span class="truncate">返回 {forumTitle(displayFname)}</span>
-          </button>
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" class="btn btn-quiet min-h-9 min-w-0 max-w-full gap-1.5 px-2 text-sm" onclick={backToFeed}>
+              <ArrowLeft size={16} class="shrink-0" />
+              <span class="truncate">返回 {forumTitle(displayFname)}</span>
+            </button>
+            {#if ui.mobile}
+              <button
+                type="button"
+                class="icon-btn shrink-0 {ui.assistantOpen ? 'bg-accent-soft text-accent-text' : ''}"
+                aria-label="打开 AI 助手"
+                title="打开 AI 助手"
+                data-testid="forum-mod-assistant-btn"
+                onclick={() => (ui.assistantOpen = !ui.assistantOpen)}
+              >
+                <Sparkles size={19} />
+              </button>
+            {/if}
+          </div>
           <h1 id={`forum-mod-title-${tab.id}`} class="mt-2 mb-3 px-2 text-lg font-semibold text-ink">本吧吧务管理</h1>
           {#if managed}
             <div class="flex flex-wrap items-center gap-2">

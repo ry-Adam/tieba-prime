@@ -1570,6 +1570,13 @@ pub async fn prompt_preview(
         .unwrap_or(2048);
     let recursive_scanning = rp.lore_pack_metas.iter().any(|m| m.recursive_scanning);
 
+    let mut extra_system_blocks = Vec::new();
+    if let Some(length_cue) =
+        tieba_prime_engine::build_reply_length_cue(cfg.reply_length, rp_active)
+    {
+        extra_system_blocks.push(length_cue.to_string());
+    }
+
     let assembled = assemble_rp_messages(&RpAssembleInput {
         preset: &rp.preset,
         character: rp.character.as_ref(),
@@ -1586,7 +1593,7 @@ pub async fn prompt_preview(
         token_budget,
         recursive_scanning,
         rp_active,
-        extra_system_blocks: &[],
+        extra_system_blocks: &extra_system_blocks,
         tieba_context_text: tieba_ctx_text.as_deref(),
         tieba_tools_guidance: tieba_tools_guidance.as_deref(),
         web_search_guidance: web_search_guidance.as_deref(),

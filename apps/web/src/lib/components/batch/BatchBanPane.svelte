@@ -136,7 +136,14 @@
                 </span>
                 {#if item.status === 'failed'}<span class="text-xs text-danger-text">{item.error || '用户不存在'}</span>
                 {:else if !pending}<Badge tone={batchItemStatus[item.status]?.tone}>{batchItemStatus[item.status]?.label ?? '不会封禁'}</Badge>{/if}
-                {#if item.portrait}<button type="button" class="link text-xs pointer-coarse:min-h-9 pointer-coarse:min-w-9" onclick={() => ui.openProfile(item.portrait)}>档案</button>{/if}
+                {#if item.portrait}<button
+                    type="button"
+                    class="link text-xs pointer-coarse:min-h-9 pointer-coarse:min-w-9"
+                    onclick={() => {
+                      data.seedUser({ portrait: item.portrait, nick_name: item.nick_name || undefined });
+                      ui.openProfile(item.portrait);
+                    }}>档案</button
+                  >{/if}
               </label>
             </li>
           {/each}
@@ -168,7 +175,14 @@
               <ul class="scroll-y mb-3 max-h-64 rounded-lg bg-sunken px-3.5 py-1.5 text-sm">
                 {#each job.items as item, __i (uniqueKey(item.id, __i))}
                   <li class="flex items-center gap-3 py-1">
-                    <button class="min-w-0 flex-1 truncate text-left hover:text-accent-text" disabled={!item.portrait} onclick={() => ui.openProfile(item.portrait)}>{item.nick_name || item.raw_input}</button>
+                    <button
+                      class="min-w-0 flex-1 truncate text-left hover:text-accent-text"
+                      disabled={!item.portrait}
+                      onclick={() => {
+                        data.seedUser({ portrait: item.portrait, nick_name: item.nick_name || undefined });
+                        ui.openProfile(item.portrait);
+                      }}>{item.nick_name || item.raw_input}</button
+                    >
                     {#if item.error}<span class="truncate text-xs text-danger-text">{item.error}</span>{/if}
                     <Badge tone={batchItemStatus[item.status]?.tone}>{batchItemStatus[item.status]?.label ?? '已处理'}</Badge>
                   </li>

@@ -561,7 +561,18 @@
                     style:background="color-mix(in srgb, var(--c) 13%, transparent)"
                     style:color="color-mix(in srgb, var(--c) 68%, var(--ink))"
                     title={floorNote.memo || '你的备注'}
-                    onclick={() => ui.openProfile(post.author.portrait)}
+                    onclick={() => {
+                      data.seedUser({
+                        portrait: post.author.portrait,
+                        nick_name: post.author.nick_name,
+                        user_name: post.author.user_name,
+                        avatar_url: post.author.avatar_url,
+                        ip_location: post.author.ip_location,
+                        level: post.author.level,
+                        is_bawu: post.author.is_bawu,
+                      });
+                      ui.openProfile(post.author.portrait);
+                    }}
                   >
                     <span class="truncate">{floorRemarks.join(' · ')}</span>
                   </button>
@@ -796,7 +807,11 @@
                       type="button"
                       class="relative z-10 inline rounded font-medium text-ink-2 hover:text-accent-text hover:underline disabled:cursor-default disabled:no-underline disabled:hover:text-ink-2 max-md:before:absolute max-md:before:-inset-y-1.5 max-md:before:inset-x-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1.5 pointer-coarse:before:inset-x-0"
                       disabled={!c.reply_to_portrait}
-                      onclick={() => c.reply_to_portrait && ui.openProfile(c.reply_to_portrait)}
+                      onclick={() => {
+                        if (!c.reply_to_portrait) return;
+                        data.seedUser({ portrait: c.reply_to_portrait, nick_name: c.reply_to_name ?? undefined });
+                        ui.openProfile(c.reply_to_portrait);
+                      }}
                     >{isVisuallyBlankName(c.reply_to_name) ? '隐形昵称' : c.reply_to_name}</button><span class="text-ink-3">：</span>
                   {/if}<RichText text={stripReplyPrefix(c.content, c.reply_to_name)} />
                 </div>

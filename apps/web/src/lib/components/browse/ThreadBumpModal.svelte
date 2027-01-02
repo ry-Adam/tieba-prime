@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
   import { uniqueKey } from '$lib/utils/dedupe';
   import Clock from 'lucide-svelte/icons/clock';
@@ -312,22 +313,25 @@
       {:else if accounts.length > 1}
         <div>
           <label class="mb-1.5 block text-xs font-medium text-ink-3" for="bump-account-select">执行账号</label>
-          <select id="bump-account-select" class="field h-9 w-full text-sm" bind:value={accountId}>
-            {#each accounts as acc, __i (uniqueKey(acc.id, __i))}
-              <option value={acc.id}>{acc.label || displayName(acc)}</option>
-            {/each}
-          </select>
+          <Select
+            id="bump-account-select"
+            class="h-9 w-full text-sm"
+            title="选择执行账号"
+            bind:value={accountId}
+            options={accounts.map((acc) => ({ value: acc.id, label: acc.label || displayName(acc) }))}
+          />
         </div>
       {/if}
 
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <p class="mb-1.5 text-xs font-medium text-ink-3">维护间隔（最低 6 小时）</p>
-          <select class="field h-9 w-full text-sm" bind:value={intervalHours}>
-            {#each INTERVAL_OPTIONS as opt (opt.value)}
-              <option value={opt.value}>{opt.label}</option>
-            {/each}
-          </select>
+          <Select
+            class="h-9 w-full text-sm"
+            title="选择维护间隔"
+            bind:value={intervalHours}
+            options={INTERVAL_OPTIONS}
+          />
         </div>
         <div>
           <label class="mb-1.5 block text-xs font-medium text-ink-3" for="bump-max-rounds">最大轮数（可选）</label>

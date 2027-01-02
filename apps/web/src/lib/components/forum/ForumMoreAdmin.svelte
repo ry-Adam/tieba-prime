@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import Download from 'lucide-svelte/icons/download';
   import { uniqueKey } from '$lib/utils/dedupe';
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw';
@@ -556,12 +557,13 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <label class="flex items-center gap-2 text-xs text-ink-3">
         采样日志页数
-        <select class="field h-8 w-24 text-xs" bind:value={statsPages} onchange={() => void loadStats()}>
-          <option value={1}>近 1 页</option>
-          <option value={2}>近 2 页</option>
-          <option value={5}>近 5 页</option>
-          <option value={10}>近 10 页</option>
-        </select>
+        <Select
+          class="h-8 w-28 text-xs"
+          title="采样日志页数"
+          bind:value={statsPages}
+          options={[{ value: 1, label: '近 1 页' }, { value: 2, label: '近 2 页' }, { value: 5, label: '近 5 页' }, { value: 10, label: '近 10 页' }]}
+          onchange={() => void loadStats()}
+        />
       </label>
       <div class="flex items-center gap-2">
         <button type="button" class="btn h-8 gap-1 px-2.5 text-xs" disabled={busy} onclick={() => void exportStats('csv')}>

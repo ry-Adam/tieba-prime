@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { data } from '$lib/stores/data.svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
   import { ui } from '$lib/stores/ui.svelte';
@@ -144,9 +145,13 @@
       </Field>
       {#each [{ key: 'has_images', label: '图片' }, { key: 'has_external_links', label: '站外链接' }] as const as item (item.key)}
         <Field label={item.label}>
-          <select class="field" value={triState(draft.quick_condition[item.key])} onchange={(e) => (draft.quick_condition[item.key] = fromTri(e.currentTarget.value))}>
-            <option value="">不限</option><option value="yes">必须有</option><option value="no">必须没有</option>
-          </select>
+          <Select
+            class="w-full"
+            title={item.label}
+            value={triState(draft.quick_condition[item.key])}
+            options={[{ value: '', label: '不限' }, { value: 'yes', label: '必须有' }, { value: 'no', label: '必须没有' }]}
+            onchange={(v) => (draft.quick_condition[item.key] = fromTri(String(v)))}
+          />
         </Field>
       {/each}
       <Field label="防挖坟（默认豁免置顶与精品）" group>
@@ -269,7 +274,12 @@
           </summary>
           <div class="grid gap-3 border-t border-line p-3 @lg:grid-cols-3">
             <Field label="使用的模型">
-              <select class="field" bind:value={draft.model_role}><option value="fast">快速初筛</option><option value="deep">深度判断</option><option value="vision">看图判断</option></select>
+              <Select
+                class="w-full"
+                title="使用的模型"
+                bind:value={draft.model_role}
+                options={[{ value: 'fast', label: '快速初筛' }, { value: 'deep', label: '深度判断' }, { value: 'vision', label: '看图判断' }]}
+              />
             </Field>
             <Field label="直接处置：把握不低于 {percent(draft.auto_execute_confidence)}">
               <input class="mt-1.5 w-full" type="range" min="0.5" max="1" step="0.01" bind:value={draft.auto_execute_confidence} oninput={() => (draft.review_confidence = Math.min(draft.review_confidence, draft.auto_execute_confidence))} />
@@ -289,35 +299,56 @@
     {@render block('命中之后')}
     <div class="grid gap-3 @lg:grid-cols-2">
       <Field label="逛贴时的显示">
-        <select class="field" value={draft.action.display_mode ?? ''} onchange={(e) => (draft.action.display_mode = e.currentTarget.value || null)}>
-          <option value="">不改变</option>
-          {#each Object.entries(displayModes) as [value, label] (value)}<option {value}>{label}</option>{/each}
-        </select>
+        <Select
+          class="w-full"
+          title="逛贴时的显示"
+          value={draft.action.display_mode ?? ''}
+          options={[{ value: '', label: '不改变' }, ...Object.entries(displayModes).map(([value, label]) => ({ value, label }))]}
+          onchange={(v) => (draft.action.display_mode = String(v) || null)}
+        />
       </Field>
       <Field label="小标签" group>
         <div class="flex gap-2">
           <input class="field" value={draft.action.badge_label ?? ''} oninput={(e) => (draft.action.badge_label = e.currentTarget.value || null)} placeholder="不显示" maxlength="12" aria-label="小标签文字" />
-          <select class="field w-20!" aria-label="小标签颜色" value={draft.action.badge_tone ?? 'neutral'} onchange={(e) => (draft.action.badge_tone = e.currentTarget.value)}>
-            {#each TONES as tone (tone.value)}<option value={tone.value}>{tone.label}</option>{/each}
-          </select>
+          <Select
+            class="w-24! shrink-0"
+            ariaLabel="小标签颜色"
+            title="小标签颜色"
+            value={draft.action.badge_tone ?? 'neutral'}
+            options={TONES}
+            onchange={(v) => (draft.action.badge_tone = String(v))}
+          />
         </div>
       </Field>
       {#if patrol}
         <Field label="吧务处置">
-          <select class="field" bind:value={draft.action.moderation_action} onchange={() => (draft.action.block_days = blocks ? (draft.action.block_days ?? 1) : null)}>
-            {#each Object.entries(moderationAction) as [value, label] (value)}<option {value}>{label}</option>{/each}
-          </select>
+          <Select
+            class="w-full"
+            title="吧务处置"
+            bind:value={draft.action.moderation_action}
+            options={Object.entries(moderationAction).map(([value, label]) => ({ value, label }))}
+            onchange={() => (draft.action.block_days = blocks ? (draft.action.block_days ?? 1) : null)}
+          />
         </Field>
         {#if blocks}<Field label="封禁天数"><input class="field" type="number" min="1" max="90" bind:value={draft.action.block_days} /></Field>{/if}
         <Field label="理由模板"><input class="field" bind:value={draft.action.reason_template} placeholder="例如：违反吧规，发布广告" /></Field>
-        <Field label="10 分钟内最多处置" tip="超过后自动刹车并提醒你" tipVariant="warn"><input class="field" type="number" min="1" bind:value={draft.max_actions_per_10min} /></Field>
+        <Field label="10 分钟内最多处置" tip="超过后自动刹车并提醒你" tipVariant="warn"><input class="field" type="number" min="1" value={draft.max_actions_per_10min} oninput={(e) => (draft.max_actions_per_10min = Number(e.currentTarget.value) || 1)} /></Field>
         <label class="flex items-center gap-2.5 text-sm @lg:col-span-2"><input type="checkbox" bind:checked={draft.action.cascade_thread_if_op} />违规的人是楼主时，删除整帖</label>
       {/if}
       <Field label="提醒我">
-        <select class="field" value={draft.action.notify_event ?? ''} onchange={(e) => (draft.action.notify_event = e.currentTarget.value || null)}>
-          <option value="">不提醒</option>
-          {#each ['interest_radar_hit', 'review_pending', 'auto_moderation_executed'] as const as event (event)}<option value={event}>{notifyEvent[event]}</option>{/each}
-        </select>
+        <Select
+          class="w-full"
+          title="提醒事件"
+          value={draft.action.notify_event ?? ''}
+          options={[
+            { value: '', label: '不提醒' },
+            ...(['interest_radar_hit', 'review_pending', 'auto_moderation_executed'] as const).map((event) => ({
+              value: event,
+              label: notifyEvent[event],
+            })),
+          ]}
+          onchange={(v) => (draft.action.notify_event = String(v) || null)}
+        />
       </Field>
     </div>
   </section>

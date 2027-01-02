@@ -1,13 +1,3 @@
-<script module lang="ts">
-  import type { JsonValue } from '$lib/types';
-
-  const cachedDossierMaterials = new Map<string, Record<string, JsonValue>>();
-
-  export function readCachedDossierMaterial(portrait: string): Record<string, JsonValue> | null {
-    return cachedDossierMaterials.get(portrait) ?? null;
-  }
-</script>
-
 <script lang="ts">
   import { untrack } from 'svelte';
   import AlertTriangle from 'lucide-svelte/icons/alert-triangle';
@@ -27,8 +17,6 @@
   import DossierFootprintSection from './dossier/DossierFootprintSection.svelte';
   import DossierOverviewSection from './dossier/DossierOverviewSection.svelte';
   import {
-    buildAssistantDossierMaterial,
-    buildDossierMaterial,
     buildShareBar,
     computeCalendar,
     computeDailyCounts,
@@ -44,12 +32,10 @@
     portrait,
     card,
     onopenSnapshot,
-    onAskAssistant,
   }: {
     portrait: string;
     card: UserCard;
     onopenSnapshot: (item: ContentSnapshot) => void;
-    onAskAssistant?: (customQuestion?: string) => void;
   } = $props();
 
   let dossier = $state<UserDossier | null>(null);
@@ -255,43 +241,6 @@
     computeCalendar(dailyCounts, range === 'earlier' && lastEarlier ? lastEarlier : startOfDay(new Date())),
   );
   const hourly = $derived(computeHourly(spokenAt, dossier?.hourly_activity));
-
-  function makeMaterial(): Record<string, JsonValue> {
-    return buildDossierMaterial({
-      portrait,
-      card,
-      dossier,
-      postVisLabel: postVis.label,
-      likeVisLabel: likeVis.label,
-      uniqueAliases,
-      footprints,
-      calendar,
-      hourly,
-    });
-  }
-
-  $effect(() => {
-    if (!portrait) return;
-    if (dossier || card) {
-      cachedDossierMaterials.set(portrait, makeMaterial());
-      if (cachedDossierMaterials.size > 32) {
-        const oldest = cachedDossierMaterials.keys().next().value;
-        if (oldest) cachedDossierMaterials.delete(oldest);
-      }
-    }
-  });
-
-  /** 提问固定不变或使用快捷指令，档案与近期发言作为隔离资料单独附上 */
-  export function askAssistant(customQuestion?: string) {
-    if (onAskAssistant) {
-      onAskAssistant(customQuestion);
-      return;
-    }
-    const question =
-      customQuestion?.trim() ||
-      '这是单纯用户分析（客观画像），非吧务处置请求。请根据附带的用户档案、IP 属地、常逛贴吧分布与带 UTC+8 标注的近期发言摘录，客观梳理常逛圈层、结合 IP 属地的活跃作息、发言风格、异常信号初筛及代表性原话依据（贴吧站内分享链接不算外链）；不要推测资料里没有的事，不要讨论封禁、拉黑、循环封禁或白名单等处置建议。';
-    ui.askAssistant(question, buildAssistantDossierMaterial(makeMaterial()));
-  }
 </script>
 
 {#if error}

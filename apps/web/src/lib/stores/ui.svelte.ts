@@ -93,6 +93,18 @@ export interface InspectTarget {
   is_protected_user?: boolean;
 }
 
+export interface ActiveProfileContext {
+  query: string;
+  portrait: string;
+  user_id?: number;
+  user_name?: string;
+  nick_name?: string;
+  display_name: string;
+  tb_age?: string;
+  ip_location?: string;
+  is_self: boolean;
+}
+
 export interface DeleteTarget {
   fid: number;
   tid: number;
@@ -213,6 +225,8 @@ class UiStore {
   profileBasicInfoOpen = $state(false);
   profileFocusBan = $state(false);
   profileInitialTab = $state<'posts' | 'forums' | 'follows' | 'fans' | 'analysis' | 'note' | 'mod' | null>(null);
+  /** 当前打开中的个人资料页实时上下文（供 AI 助手实时锚定当前正在查看的用户） */
+  activeProfile = $state<ActiveProfileContext | null>(null);
   fullscreenElement = $state.raw<Element | null>(null);
   lightbox = $state<{ images: string[]; thumbs?: string[]; index: number } | null>(null);
   deleting = $state<DeleteTarget | null>(null);
@@ -416,6 +430,16 @@ class UiStore {
     this.profileInitialTab = opts.initialTab ?? (opts.focusBan ? 'mod' : null);
     this.profileBasicInfoOpen = false;
     this.assistantOpen = false;
+    // 切换用户时立即覆盖实时档案上下文，避免异步加载前残留上一位用户的资料
+    const trimmed = query.trim();
+    this.activeProfile = trimmed
+      ? {
+          query: trimmed,
+          portrait: trimmed.startsWith('tb.') ? trimmed : '',
+          display_name: trimmed,
+          is_self: false,
+        }
+      : null;
     this.profileQuery = query;
     if (wasHidden) this.#profileSeq = ++this.#dismissSeq;
   }
@@ -435,6 +459,7 @@ class UiStore {
     this.assistantMaterial = null;
     this.profileQuery = null;
     this.profileBasicInfoOpen = false;
+    this.activeProfile = null;
     this.lightbox = null;
     this.deleting = null;
     this.sweeping = null;
@@ -457,7 +482,19 @@ class UiStore {
       this.profileBasicInfoOpen = false;
       this.profileFocusBan = false;
       this.profileInitialTab = null;
+      this.activeProfile = null;
     }
+  }
+
+  /**
+   * 深链/通知/正文链接等外部跳转前收起浮层抽屉：
+   * 手机端档案与助手是整屏抽屉（z-[60]），不收起会把刚打开的帖子压在下面，
+   * 用户看到的还是原页面，以为跳转失败。宽屏停靠模式下抽屉与工作区并排，保留。
+   */
+  dismissForNavigation(): void {
+    if (this.dockDrawer) return;
+    while (this.drawerOpen) this.closeDrawer();
+    if (this.sidebarDrawerOpen) this.closeSidebarDrawer();
   }
 
   /** 弹层登记：桌面内嵌网页据此让位，手机返回键据此逐层关闭 */

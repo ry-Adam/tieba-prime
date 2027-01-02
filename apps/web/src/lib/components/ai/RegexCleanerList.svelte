@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import Plus from 'lucide-svelte/icons/plus';
   import Trash2 from 'lucide-svelte/icons/trash-2';
@@ -143,11 +144,12 @@
       </label>
       <label class="block text-[11px] text-ink-2">
         <span class="mb-1 block">作用阶段</span>
-        <select class="field h-8 px-2 text-xs" bind:value={item.stage}>
-          {#each RP_CLEANER_STAGES as s (s.value)}
-            <option value={s.value}>{s.label}</option>
-          {/each}
-        </select>
+        <Select
+          class="h-8 w-full px-2 text-xs"
+          title="作用阶段"
+          bind:value={item.stage}
+          options={RP_CLEANER_STAGES}
+        />
       </label>
     </div>
 

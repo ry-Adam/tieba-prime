@@ -186,7 +186,18 @@ export function threadMenu(
         label: '管理',
         icon: Ban,
         separated: modItems.length === 0,
-        run: () => ui.openProfile(thread.author.portrait, true),
+        run: () => {
+          data.seedUser({
+            portrait: thread.author.portrait,
+            nick_name: thread.author.nick_name,
+            user_name: thread.author.user_name,
+            avatar_url: thread.author.avatar_url,
+            ip_location: thread.author.ip_location,
+            level: thread.author.level,
+            is_bawu: thread.author.is_bawu,
+          });
+          ui.openProfile(thread.author.portrait, true);
+        },
       });
     }
     modItems.push({
@@ -342,7 +353,18 @@ export function postMenu(
           label: entry.label,
           icon: Ban,
           separated: entry.separated,
-          run: () => ui.openProfile(item.author.portrait, true),
+          run: () => {
+            data.seedUser({
+              portrait: item.author.portrait,
+              nick_name: item.author.nick_name,
+              user_name: item.author.user_name,
+              avatar_url: item.author.avatar_url,
+              ip_location: item.author.ip_location,
+              level: item.author.level,
+              is_bawu: item.author.is_bawu,
+            });
+            ui.openProfile(item.author.portrait, true);
+          },
         };
       case 'delete':
         return {

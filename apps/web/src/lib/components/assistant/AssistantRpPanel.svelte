@@ -1,14 +1,18 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { untrack } from 'svelte';
-  import Download from 'lucide-svelte/icons/download';
+  import ArrowLeft from 'lucide-svelte/icons/arrow-left';
   import Camera from 'lucide-svelte/icons/camera';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
+  import Download from 'lucide-svelte/icons/download';
   import Loader2 from 'lucide-svelte/icons/loader-2';
+  import MoreHorizontal from 'lucide-svelte/icons/more-horizontal';
   import Play from 'lucide-svelte/icons/play';
   import Plus from 'lucide-svelte/icons/plus';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import Upload from 'lucide-svelte/icons/upload';
+  import { openMenu } from '../ui/Menu.svelte';
   import { api, errorText } from '$lib/api';
   import {
     readCharacterAvatar,
@@ -112,6 +116,82 @@
   const boundPack = $derived(assistantRp.lorePacks.find((pack) => pack.id === charDraft?.bound_lore_pack_ids?.[0]));
   const boundPreset = $derived(assistantRp.presets.find((preset) => preset.id === charDraft?.default_preset_id));
   const savedCharacter = $derived(assistantRp.characters.find((card) => card.id === selectedCharId));
+  const isViewingActiveCharacter = $derived(
+    !!savedCharacter && savedCharacter.id === assistantRp.activeCharacter?.id,
+  );
+  const isViewingActivePreset = $derived(
+    !!presetDraft && presetDraft.id === assistantRp.activePreset?.id,
+  );
+
+  function openCharacterActions(e: MouseEvent) {
+    const target = savedCharacter;
+    if (!target) return;
+    const isBuiltin = target.id.startsWith('builtin-');
+    openMenu(
+      e,
+      [
+        {
+          label: exportingPng ? '正在导出 PNG…' : '导出为 PNG 角色卡',
+          hint: '含预设与世界书',
+          icon: Download,
+          disabled: exportingPng,
+          run: () => void handleCharacterPngExport(target),
+        },
+        {
+          label: '导出为 CCv3 JSON',
+          hint: '纯角色结构',
+          icon: Download,
+          run: () => void handleCharacterExport(target),
+        },
+        {
+          label: '删除此角色卡',
+          hint: isBuiltin ? '内置不可删' : undefined,
+          icon: Trash2,
+          danger: true,
+          separated: true,
+          disabled: isBuiltin || assistantRp.busy,
+          run: async () => {
+            if (await assistantRp.deleteCharacter(target.id)) {
+              selectedCharId = null;
+              charDraft = null;
+            }
+          },
+        },
+      ],
+      { header: target.name || '角色卡操作' },
+    );
+  }
+
+  function openPresetActions(e: MouseEvent) {
+    const target = presetDraft;
+    if (!target) return;
+    const isProtected = target.is_default || target.is_builtin || target.id.startsWith('builtin-');
+    openMenu(
+      e,
+      [
+        {
+          label: '导出预设 JSON',
+          icon: Download,
+          run: () => void handlePresetExport(),
+        },
+        {
+          label: '删除当前预设',
+          hint: isProtected ? '内置或默认不可删' : undefined,
+          icon: Trash2,
+          danger: true,
+          separated: true,
+          disabled: isProtected || assistantRp.busy,
+          run: async () => {
+            if (await assistantRp.deletePreset(target.id)) {
+              selectedPresetId = null;
+              presetDraft = null;
+            }
+          },
+        },
+      ],
+      { header: target.name || '预设操作' },
+    );
+  }
   const avatarSrc = $derived(charDraft && characterAvatarUrl(charDraft));
   const presetCleaners = $derived(assistantRp.cleaners.filter((cleaner) =>
     cleaner.preset_id === selectedPresetId || presetDraft?.cleaner_ids?.includes(cleaner.id),
@@ -538,23 +618,29 @@
 
 <div class="flex min-h-0 flex-1 flex-col" data-testid="assistant-rp-panel">
   <!-- 顶部切换栏 -->
-  <div class="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-3 py-2">
-    <div class="grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-lg bg-sunken p-0.5" role="tablist" aria-label="助手配置">
+  <div class="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 py-2">
+    {#if onClose}
+      <button
+        type="button"
+        class="btn btn-quiet h-9 w-9 shrink-0 rounded-xl p-0 text-ink-2 hover:text-ink"
+        aria-label="返回对话"
+        title="返回对话"
+        onclick={onClose}
+      ><ArrowLeft size={16} /></button>
+    {/if}
+    <div class="grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-xl bg-sunken p-1" role="tablist" aria-label="助手配置">
       {#each TABS as item (item.id)}
         <button
           type="button"
           role="tab"
           aria-selected={tab === item.id}
-          class="min-h-9 rounded-md px-1.5 text-xs font-medium transition whitespace-nowrap {tab === item.id
+          class="min-h-8 rounded-lg px-1.5 text-xs font-medium transition whitespace-nowrap {tab === item.id
             ? 'bg-surface text-ink shadow-xs'
             : 'text-ink-3 hover:text-ink'}"
           onclick={() => (tab = item.id)}
         >{item.label}</button>
       {/each}
     </div>
-    {#if onClose}
-      <button type="button" class="btn btn-quiet h-7 px-2 text-xs text-ink-3" onclick={onClose}>返回</button>
-    {/if}
   </div>
 
   <div class="scroll-y min-h-0 flex-1 bg-sunken/40 px-3 py-3">
@@ -563,9 +649,9 @@
         <Loader2 size={14} class="animate-spin" />加载中…
       </div>
     {:else if assistantRp.error && !assistantRp.loaded}
-      <div class="space-y-2 rounded-xl border border-line bg-sunken/40 p-4 text-center text-xs text-ink-2">
+      <div class="space-y-2 rounded-2xl border border-line bg-surface p-4 text-center text-xs text-ink-2">
         <p>{assistantRp.error}</p>
-        <button type="button" class="btn h-7 px-3 text-xs" onclick={() => void assistantRp.ensure(true)}>重试</button>
+        <button type="button" class="btn h-8 px-3 text-xs" onclick={() => void assistantRp.ensure(true)}>重试</button>
       </div>
     {:else if tab === 'characters'}
       <input
@@ -579,25 +665,70 @@
       <input bind:this={charAvatarEl} type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only" onchange={handleAvatarPick} />
 
       <div class="space-y-3">
-        <SearchableSelect
-          options={characterOptions}
-          value={savedCharacter?.id ?? ''}
-          placeholder="选择角色卡"
-          searchPlaceholder="搜索角色卡…"
-          emptyText="暂无角色卡"
-          disabled={assistantRp.busy || importing}
-          onchange={pickCharacter}
-        />
+        <!-- 顶部集合栏：切换 / 新建 / 导入 -->
+        <div class="flex items-center gap-1.5">
+          <div class="min-w-0 flex-1">
+            <SearchableSelect
+              options={characterOptions}
+              value={savedCharacter?.id ?? ''}
+              placeholder="选择角色卡"
+              searchPlaceholder="搜索角色卡…"
+              emptyText="暂无角色卡"
+              disabled={assistantRp.busy || importing}
+              onchange={pickCharacter}
+            />
+          </div>
+          <button
+            type="button"
+            class="btn h-10 shrink-0 gap-1 rounded-xl px-2.5 text-xs font-medium"
+            disabled={assistantRp.busy || importing}
+            onclick={startNewCharacter}
+          ><Plus size={14} />新建</button>
+          <button
+            type="button"
+            class="btn h-10 shrink-0 gap-1 rounded-xl border-accent/30 bg-accent-soft/75 px-2.5 text-xs font-medium text-accent-text hover:bg-accent-soft"
+            disabled={importing}
+            onclick={() => charImportEl?.click()}
+          ><Upload size={14} />导入</button>
+        </div>
 
         {#if charDraft}
           {#key charDraft.id}
-          <section class="space-y-3 rounded-xl border border-line bg-surface p-3.5">
-            <div class="flex items-start gap-3">
+          <!-- 角色资料卡片 -->
+          <section class="overflow-hidden rounded-2xl border border-line bg-surface">
+            <div class="flex items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2">
+              <div class="flex min-w-0 items-center gap-1.5">
+                {#if isViewingActiveCharacter}
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-medium text-ok-text">
+                    <span class="size-1.5 rounded-full bg-ok"></span>当前对话使用中
+                  </span>
+                {:else if savedCharacter}
+                  <span class="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink-3">未启用</span>
+                {:else}
+                  <span class="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-text">新建草稿</span>
+                {/if}
+                {#if savedCharacter?.id.startsWith('builtin-')}
+                  <span class="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-ink-3">内置</span>
+                {/if}
+              </div>
+              {#if savedCharacter}
+                <button
+                  type="button"
+                  class="btn btn-quiet h-8 w-8 shrink-0 rounded-lg p-0 text-ink-2 hover:text-ink"
+                  aria-label="角色卡更多操作"
+                  title="导出与删除"
+                  disabled={assistantRp.busy}
+                  onclick={openCharacterActions}
+                ><MoreHorizontal size={16} /></button>
+              {/if}
+            </div>
+
+            <div class="flex items-start gap-3.5 p-3.5">
               <button
                 type="button"
-                class="group relative grid h-28 w-20 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-sunken text-xl font-semibold text-ink-2 shadow-sm"
+                class="group relative grid h-[108px] w-[82px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-sunken text-xl font-semibold text-ink-2 shadow-xs"
                 aria-label="上传角色肖像"
-                title="上传角色肖像"
+                title="点击更换角色肖像"
                 disabled={uploadingAvatar || assistantRp.busy}
                 onclick={() => charAvatarEl?.click()}
               >
@@ -606,49 +737,36 @@
                 {:else}
                   <span>{Array.from(charDraft.name.trim())[0] ?? '角'}</span>
                 {/if}
-                <span class="absolute right-1 bottom-1 grid size-6 place-items-center rounded-md border border-line bg-raised text-ink-2 shadow-xs">
+                <span class="absolute right-1 bottom-1 grid size-6 place-items-center rounded-lg border border-line bg-raised/95 text-ink-2 shadow-xs">
                   <Camera size={12} />
                 </span>
               </button>
               <div class="min-w-0 flex-1 space-y-2.5">
-                <label class="block text-xs font-medium text-ink-2">
-                  <span class="mb-1 block">名称</span>
-                  <input class="field h-9 px-2.5 text-sm font-semibold" bind:value={charDraft.name} placeholder="角色名称" />
+                <label class="block">
+                  <span class="mb-1 block text-[11px] font-medium text-ink-3">名称</span>
+                  <input class="field h-9 rounded-xl px-2.5 text-sm font-semibold" bind:value={charDraft.name} placeholder="角色名称" />
                 </label>
-                <label class="block text-xs text-ink-2">
-                  <span class="mb-1 block">标签</span>
-                  <input class="field h-8 px-2.5 text-xs" bind:value={charTagsText} placeholder="用逗号分隔" />
+                <label class="block">
+                  <span class="mb-1 block text-[11px] font-medium text-ink-3">标签</span>
+                  <input class="field h-9 rounded-xl px-2.5 text-xs" bind:value={charTagsText} placeholder="用逗号分隔，如 电子幽灵, 纯对话" />
                 </label>
               </div>
             </div>
-
-            <div class="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
-              <button type="button" class="btn min-h-[38px] gap-1 px-2 text-xs" disabled={assistantRp.busy || importing} onclick={startNewCharacter}><Plus size={12} />新建</button>
-              <button type="button" class="btn min-h-[38px] gap-1 px-2 text-xs" disabled={importing} onclick={() => charImportEl?.click()}><Upload size={12} />导入</button>
-              <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={!savedCharacter || exportingPng} onclick={() => savedCharacter && void handleCharacterPngExport(savedCharacter)}>导出 PNG</button>
-              <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={!savedCharacter} onclick={() => savedCharacter && void handleCharacterExport(savedCharacter)}>导出 JSON</button>
-              <button
-                type="button"
-                class="btn btn-quiet min-h-[38px] gap-1 px-2 text-xs text-danger-text"
-                disabled={!savedCharacter || savedCharacter.id.startsWith('builtin-') || assistantRp.busy}
-                onclick={async () => {
-                  if (savedCharacter && await assistantRp.deleteCharacter(savedCharacter.id)) {
-                    selectedCharId = null;
-                    charDraft = null;
-                  }
-                }}
-              >删除</button>
-            </div>
           </section>
 
-          <section class="@container space-y-2.5 rounded-xl border border-line bg-surface p-3.5">
-            <h3 class="text-sm font-semibold text-ink">专属关联</h3>
-            <div class="grid gap-2 @[338px]:grid-cols-2">
-              <div class="min-w-0 space-y-1.5 rounded-lg border border-line bg-raised px-2.5 py-2">
+          <!-- 专属关联（扁平分组卡片，消除多层套娃边框） -->
+          <div class="space-y-1.5">
+            <h3 class="px-1 text-xs font-semibold text-ink-2">专属关联</h3>
+            <section class="@container overflow-hidden rounded-2xl border border-line bg-surface divide-y divide-line @[460px]:grid @[460px]:grid-cols-2 @[460px]:divide-y-0 @[460px]:divide-x">
+              <div class="min-w-0 space-y-1.5 p-3">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-medium text-ink-2">默认绑定预设</span>
-                  <button type="button" class="btn btn-quiet h-7 px-1.5 text-xs" disabled={!boundPreset}
-                    onclick={() => { if (boundPreset) { pickPreset(boundPreset.id); tab = 'presets'; } }}>去编辑</button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-0.5 text-xs font-medium text-accent-text transition hover:opacity-80 disabled:opacity-40"
+                    disabled={!boundPreset}
+                    onclick={() => { if (boundPreset) { pickPreset(boundPreset.id); tab = 'presets'; } }}
+                  >去编辑<ChevronRight size={13} /></button>
                 </div>
                 <SearchableSelect
                   options={[{ value: '', label: '默认预设' }, ...presetOptions]}
@@ -658,11 +776,20 @@
                   onchange={(id) => { if (charDraft) charDraft.default_preset_id = id; }}
                 />
               </div>
-              <div class="min-w-0 space-y-1.5 rounded-lg border border-line bg-raised px-2.5 py-2">
+              <div class="min-w-0 space-y-1.5 p-3">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-medium text-ink-2">内嵌世界书</span>
-                  <button type="button" class="btn btn-quiet h-7 px-1.5 text-xs" disabled={!boundPack}
-                    onclick={() => { if (boundPack) { selectedPackId = boundPack.id; tab = 'lore'; } }}>去管理</button>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-medium text-ink-2">内嵌世界书</span>
+                    {#if boundPack}
+                      <span class="rounded-full bg-sunken px-1.5 py-0.5 text-[10px] font-medium text-ink-2 tabular-nums">{boundPack.entry_count} 条</span>
+                    {/if}
+                  </div>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-0.5 text-xs font-medium text-accent-text transition hover:opacity-80 disabled:opacity-40"
+                    disabled={!boundPack}
+                    onclick={() => { if (boundPack) { selectedPackId = boundPack.id; tab = 'lore'; } }}
+                  >去管理<ChevronRight size={13} /></button>
                 </div>
                 <SearchableSelect
                   options={[{ value: '', label: '不关联' }, ...packOptions]}
@@ -672,110 +799,96 @@
                   onchange={bindWorldbook}
                 />
               </div>
-            </div>
-          </section>
+            </section>
+          </div>
 
-          <details class="group rounded-xl border border-line bg-surface" open>
-            {@render cardHeading('核心设定')}
-            <div class="space-y-2.5 border-t border-line p-3">
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">简介</span>
-                <textarea class="field min-h-20 px-2.5 py-2 text-xs leading-relaxed" rows="3" bind:value={charDraft.description} placeholder="角色设定与背景"></textarea>
+          <details class="group rounded-2xl border border-line bg-surface" open>
+            {@render cardHeading('核心设定', charDraft.description.trim() ? `${charDraft.description.trim().length} 字` : undefined)}
+            <div class="space-y-2.5 border-t border-line p-3.5">
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">简介</span>
+                <textarea class="field min-h-20 rounded-xl px-2.5 py-2 text-xs leading-relaxed" rows="3" bind:value={charDraft.description} placeholder="角色设定与背景"></textarea>
               </label>
 
               <div class="grid gap-2.5 sm:grid-cols-2">
-                <label class="block text-[11px] text-ink-2">
-                  <span class="mb-1 block">人设</span>
-                  <textarea class="field min-h-16 px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.personality} placeholder="性格与说话特点"></textarea>
+                <label class="block text-xs text-ink-2">
+                  <span class="mb-1 block font-medium">人设</span>
+                  <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.personality} placeholder="性格与说话特点"></textarea>
                 </label>
-                <label class="block text-[11px] text-ink-2">
-                  <span class="mb-1 block">情境</span>
-                  <textarea class="field min-h-16 px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.scenario} placeholder="当前场景设定"></textarea>
+                <label class="block text-xs text-ink-2">
+                  <span class="mb-1 block font-medium">情境</span>
+                  <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.scenario} placeholder="当前场景设定"></textarea>
                 </label>
               </div>
             </div>
           </details>
-          <details class="group rounded-xl border border-line bg-surface" open>
-            {@render cardHeading('开场白与备选开场白')}
-            <div class="space-y-2.5 border-t border-line p-3">
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">开场白</span>
-                <textarea class="field min-h-16 px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.first_mes} placeholder="新对话的第一条开场消息"></textarea>
+          <details class="group rounded-2xl border border-line bg-surface" open>
+            {@render cardHeading('开场白与备选开场白', `${(charDraft.first_mes.trim() ? 1 : 0) + charDraft.alternate_greetings.length} 条`)}
+            <div class="space-y-2.5 border-t border-line p-3.5">
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">开场白</span>
+                <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs leading-relaxed" rows="2" bind:value={charDraft.first_mes} placeholder="新对话的第一条开场消息"></textarea>
               </label>
 
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
-                  <span class="text-[11px] text-ink-2">备选开场白（{charDraft.alternate_greetings.length}）</span>
+                  <span class="text-xs font-medium text-ink-2">备选开场白（{charDraft.alternate_greetings.length}）</span>
                   <button
                     type="button"
-                    class="btn btn-quiet h-6 gap-1 px-1.5 text-[11px]"
+                    class="btn btn-quiet h-7 gap-1 px-2 text-xs"
                     onclick={() => charDraft && (charDraft.alternate_greetings = [...charDraft.alternate_greetings, ''])}
-                  ><Plus size={11} />添加</button>
+                  ><Plus size={12} />添加</button>
                 </div>
                 {#each charDraft.alternate_greetings as _g, gi (gi)}
                   <div class="flex items-start gap-1.5">
                     <textarea
-                      class="field min-h-12 flex-1 px-2 py-1.5 text-xs"
+                      class="field min-h-12 flex-1 rounded-xl px-2.5 py-1.5 text-xs"
                       rows="2"
                       bind:value={charDraft.alternate_greetings[gi]}
                       placeholder="备选开场白 #{gi + 1}"
                     ></textarea>
                     <button
                       type="button"
-                      class="btn btn-quiet btn-icon size-7 shrink-0 text-ink-3 hover:text-danger-text"
+                      class="btn btn-quiet btn-icon size-8 shrink-0 text-ink-3 hover:text-danger-text"
                       aria-label="删除备选开场白"
                       onclick={() => charDraft && (charDraft.alternate_greetings = charDraft.alternate_greetings.filter((_, idx) => idx !== gi))}
-                    ><Trash2 size={12} /></button>
+                    ><Trash2 size={13} /></button>
                   </div>
                 {/each}
               </div>
             </div>
           </details>
-          <details class="group rounded-xl border border-line bg-surface">
+          <details class="group rounded-2xl border border-line bg-surface">
             {@render cardHeading('对话示例与高级指令')}
-            <div class="space-y-2.5 border-t border-line p-3">
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">对话示例</span>
-                <textarea class="field min-h-16 px-2.5 py-1.5 font-mono text-xs leading-relaxed" rows="3" bind:value={charDraft.mes_example} placeholder="<START> 示例对话"></textarea>
+            <div class="space-y-2.5 border-t border-line p-3.5">
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">对话示例</span>
+                <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 font-mono text-xs leading-relaxed" rows="3" bind:value={charDraft.mes_example} placeholder="<START> 示例对话"></textarea>
               </label>
 
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">系统指令</span>
-                <textarea class="field min-h-16 px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.system_prompt}></textarea>
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">系统指令</span>
+                <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.system_prompt}></textarea>
               </label>
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">历史后指令</span>
-                <textarea class="field min-h-16 px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.post_history_instructions}></textarea>
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">历史后指令</span>
+                <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.post_history_instructions}></textarea>
               </label>
-              <label class="block text-[11px] text-ink-2">
-                <span class="mb-1 block">创作者备注</span>
-                <textarea class="field min-h-16 px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.creator_notes}></textarea>
+              <label class="block text-xs text-ink-2">
+                <span class="mb-1 block font-medium">创作者备注</span>
+                <textarea class="field min-h-16 rounded-xl px-2.5 py-1.5 text-xs" rows="2" bind:value={charDraft.creator_notes}></textarea>
               </label>
             </div>
           </details>
-
-          <div class="sticky bottom-0 z-10 flex flex-wrap justify-end gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-sm">
-            {#if savedCharacter}
-              <button type="button" class="btn min-h-[38px] px-2 text-xs"
-                disabled={assistant.sending || assistantRp.sessionBusy || applyingGreeting || savedCharacter.id === assistantRp.activeCharacter?.id}
-                onclick={() => savedCharacter && void activateCharacter(savedCharacter)}>设为当前</button>
-              {#if savedCharacter.first_mes?.trim()}
-                <button type="button" class="btn min-h-[38px] gap-1 px-2 text-xs" disabled={assistant.sending || assistantRp.sessionBusy || applyingGreeting}
-                  onclick={() => savedCharacter && void activateCharacter(savedCharacter, true)}><Play size={11} />应用开场白</button>
-              {/if}
-            {/if}
-            <button type="button" class="btn btn-primary min-h-[38px] px-3 text-xs" disabled={assistantRp.busy || uploadingAvatar || !charDraft.name.trim()} onclick={() => void saveCharDraft()}>保存角色卡</button>
-          </div>
           {/key}
         {:else}
-          <div class="flex justify-end gap-1.5">
-            <button type="button" class="btn min-h-[38px] px-2 text-xs" onclick={startNewCharacter}><Plus size={12} />新建</button>
-            <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={importing} onclick={() => charImportEl?.click()}><Upload size={12} />导入</button>
+          <div class="rounded-2xl border border-dashed border-line bg-surface/70 px-4 py-8 text-center">
+            <p class="text-xs text-ink-3">还没有选中的角色卡，可在上方新建或导入 PNG / JSON 角色卡</p>
           </div>
         {/if}
 
         <!-- 我的角色人设 -->
-        <section class="space-y-2 rounded-xl border border-line bg-surface p-3">
+        <section class="space-y-2 rounded-2xl border border-line bg-surface p-3.5">
           <div class="flex items-center gap-1.5">
             <span class="mr-auto text-xs font-semibold text-ink">我的角色人设</span>
             <button type="button" class="btn h-7 gap-1 px-2 text-xs" onclick={() => startEditPersona(null)}>
@@ -847,8 +960,9 @@
       />
 
       <div class="space-y-3">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <div class="min-w-36 flex-1">
+        <!-- 顶部集合栏：切换 / 新建 / 导入（与角色卡、世界书完全统一） -->
+        <div class="flex items-center gap-1.5">
+          <div class="min-w-0 flex-1">
             <SearchableSelect
               options={presetOptions}
               value={selectedPresetId ?? ''}
@@ -859,113 +973,138 @@
               onchange={(id) => pickPreset(id, !assistant.sending && !assistantRp.sessionBusy)}
             />
           </div>
-          <button type="button" class="btn h-8 gap-1 px-2 text-xs" onclick={() => (creatingPreset = !creatingPreset)}>
-            <Plus size={12} />新建
-          </button>
-          <button type="button" class="btn h-8 gap-1 px-2 text-xs" disabled={importing} onclick={() => presetImportEl?.click()}>
-            <Upload size={12} />导入
-          </button>
-          <button type="button" class="btn h-8 gap-1 px-2 text-xs" disabled={!presetDraft} onclick={() => void handlePresetExport()}>
-            <Download size={12} />导出
-          </button>
+          <button
+            type="button"
+            class="btn h-10 shrink-0 gap-1 rounded-xl px-2.5 text-xs font-medium"
+            onclick={() => (creatingPreset = !creatingPreset)}
+          ><Plus size={14} />新建</button>
+          <button
+            type="button"
+            class="btn h-10 shrink-0 gap-1 rounded-xl border-accent/30 bg-accent-soft/75 px-2.5 text-xs font-medium text-accent-text hover:bg-accent-soft"
+            disabled={importing}
+            onclick={() => presetImportEl?.click()}
+          ><Upload size={14} />导入</button>
         </div>
 
         {#if creatingPreset}
           <form
-            class="flex items-center gap-1.5 rounded-xl border border-line bg-sunken/40 p-2"
+            class="flex items-center gap-1.5 rounded-2xl border border-line bg-surface p-2.5"
             onsubmit={(e) => {
               e.preventDefault();
               void createNewPreset();
             }}
           >
-            <input class="field h-7 min-w-0 flex-1 px-2 text-xs" bind:value={newPresetName} placeholder="输入预设名称" />
-            <button type="submit" class="btn btn-primary h-7 px-2.5 text-xs" disabled={!newPresetName.trim()}>创建</button>
-            <button type="button" class="btn btn-quiet h-7 px-2 text-xs" onclick={() => (creatingPreset = false)}>取消</button>
+            <input class="field h-8 min-w-0 flex-1 rounded-xl px-2.5 text-xs" bind:value={newPresetName} placeholder="输入新预设名称" />
+            <button type="submit" class="btn btn-primary h-8 rounded-xl px-3 text-xs" disabled={!newPresetName.trim()}>创建</button>
+            <button type="button" class="btn btn-quiet h-8 rounded-xl px-2 text-xs" onclick={() => (creatingPreset = false)}>取消</button>
           </form>
         {/if}
 
         {#if presetDraft}
-          <section class="space-y-2.5 rounded-xl border border-line bg-surface p-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-sm font-semibold text-ink">提示词步骤管线</h3>
-              <button type="button" class="btn btn-primary min-h-[38px] px-3 text-xs" disabled={assistantRp.busy} onclick={() => void savePresetDraft()}>保存预设</button>
-            </div>
-            <div class="flex flex-wrap gap-1.5 text-[11px]">
-              <span class="rounded-full px-2 py-0.5 font-medium {draftContextOn ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
-                📄 贴吧上下文 · {draftContextOn ? '开' : '关'}
-              </span>
-              <span class="rounded-full px-2 py-0.5 font-medium {draftToolsOn ? 'bg-ok-soft text-ok-text' : 'bg-sunken text-ink-3'}">
-                🔧 贴吧工具 · {draftToolsOn ? '开' : '关'}
-              </span>
-              <span class="rounded-full px-2 py-0.5 font-medium {draftHasRpBuilder && draftRpBuilderOn ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
-                ✨ 写卡工坊 · {draftHasRpBuilder && draftRpBuilderOn ? '开' : '关'}
-              </span>
-            </div>
-            <Field label="思考过程显示">
-              <select
-                class="field w-full px-2.5 py-2 text-sm sm:max-w-xs"
-                value={resolveThinkingDisplay(null, presetDraft)}
-                disabled={assistantRp.busy}
-                onchange={(event) => {
-                  if (presetDraft) presetDraft.thinking_display = event.currentTarget.value;
-                }}
-              >
-                <option value="hidden">隐藏（RP 推荐）</option>
-                <option value="collapsed">折叠</option>
-                <option value="expanded">流式展开</option>
-              </select>
-            </Field>
-            <PromptStepList bind:steps={presetDraft.steps} disabled={assistantRp.busy} onchange={() => void savePresetDraft(true)} />
-            <details class="group rounded-lg border border-line bg-surface">
-              {@render cardHeading('作者附注')}
-              <div class="space-y-2 border-t border-line px-3 py-2.5">
-                <div class="flex items-center justify-between">
-                  <span class="text-[11px] text-ink-2">启用附注</span>
-                  <Switch
-                    checked={Boolean(presetDraft.author_note?.enabled)}
-                    label="启用作者附注"
-                    onchange={(enabled) => updateAuthorNote({ enabled })}
-                  />
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <label class="block text-[11px] text-ink-2">
-                    <span class="mb-1 block">深度 @D</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="99"
-                      class="field h-8 px-2 text-xs tabular-nums"
-                      value={presetDraft.author_note?.depth ?? 4}
-                      oninput={(e) => updateAuthorNote({ depth: Math.max(0, Math.round(Number(e.currentTarget.value) || 0)) })}
-                    />
-                  </label>
-                  <label class="block text-[11px] text-ink-2">
-                    <span class="mb-1 block">角色</span>
-                    <select
-                      class="field h-8 px-2 text-xs"
-                      value={presetDraft.author_note?.role ?? 'system'}
-                      onchange={(e) => updateAuthorNote({ role: e.currentTarget.value })}
-                    >
-                      <option value="system">system</option>
-                      <option value="user">user</option>
-                      <option value="assistant">assistant</option>
-                    </select>
-                  </label>
-                </div>
-                <textarea
-                  class="field min-h-20 px-2.5 py-2 text-xs"
-                  rows="3"
-                  value={presetDraft.author_note?.content ?? ''}
-                  placeholder="注入在指定深度的补充要求"
-                  oninput={(e) => updateAuthorNote({ content: e.currentTarget.value })}
-                ></textarea>
+          <section class="overflow-hidden rounded-2xl border border-line bg-surface">
+            <div class="flex items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2">
+              <div class="flex min-w-0 items-center gap-1.5">
+                {#if isViewingActivePreset}
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-medium text-ok-text">
+                    <span class="size-1.5 rounded-full bg-ok"></span>{assistantRp.presetLocked ? '已锁定本会话' : '当前对话使用中'}
+                  </span>
+                {:else}
+                  <span class="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-[11px] font-medium text-ink-3">未启用</span>
+                {/if}
+                {#if presetDraft.is_default || presetDraft.is_builtin || presetDraft.id.startsWith('builtin-')}
+                  <span class="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-ink-3">内置</span>
+                {/if}
               </div>
-            </details>
+              <button
+                type="button"
+                class="btn btn-quiet h-8 w-8 shrink-0 rounded-lg p-0 text-ink-2 hover:text-ink"
+                aria-label="预设更多操作"
+                title="导出与删除"
+                disabled={assistantRp.busy}
+                onclick={openPresetActions}
+              ><MoreHorizontal size={16} /></button>
+            </div>
 
+            <div class="space-y-3 p-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold text-ink">提示词步骤管线</h3>
+                <div class="flex flex-wrap gap-1.5 text-[11px]">
+                  <span class="rounded-full px-2 py-0.5 font-medium {draftContextOn ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
+                    📄 贴吧上下文 · {draftContextOn ? '开' : '关'}
+                  </span>
+                  <span class="rounded-full px-2 py-0.5 font-medium {draftToolsOn ? 'bg-ok-soft text-ok-text' : 'bg-sunken text-ink-3'}">
+                    🔧 贴吧工具 · {draftToolsOn ? '开' : '关'}
+                  </span>
+                  <span class="rounded-full px-2 py-0.5 font-medium {draftHasRpBuilder && draftRpBuilderOn ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3'}">
+                    ✨ 写卡工坊 · {draftHasRpBuilder && draftRpBuilderOn ? '开' : '关'}
+                  </span>
+                </div>
+              </div>
+              <Field label="思考过程显示">
+                <Select
+                  class="w-full px-2.5 py-2 text-sm sm:max-w-xs"
+                  title="思考过程显示"
+                  value={resolveThinkingDisplay(null, presetDraft)}
+                  options={[
+                    { value: 'hidden', label: '隐藏（RP 推荐）' },
+                    { value: 'collapsed', label: '折叠' },
+                    { value: 'expanded', label: '流式展开' },
+                  ]}
+                  disabled={assistantRp.busy}
+                  onchange={(v) => {
+                    if (presetDraft) presetDraft.thinking_display = String(v);
+                  }}
+                />
+              </Field>
+              <PromptStepList bind:steps={presetDraft.steps} disabled={assistantRp.busy} onchange={() => void savePresetDraft(true)} />
+              <details class="group rounded-xl border border-line bg-surface">
+                {@render cardHeading('作者附注', presetDraft.author_note?.enabled ? '已启用' : '关闭')}
+                <div class="space-y-2 border-t border-line px-3 py-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs text-ink-2">启用附注</span>
+                    <Switch
+                      checked={Boolean(presetDraft.author_note?.enabled)}
+                      label="启用作者附注"
+                      onchange={(enabled) => updateAuthorNote({ enabled })}
+                    />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="block text-xs text-ink-2">
+                      <span class="mb-1 block">深度 @D</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="99"
+                        class="field h-8 rounded-xl px-2 text-xs tabular-nums"
+                        value={presetDraft.author_note?.depth ?? 4}
+                        oninput={(e) => updateAuthorNote({ depth: Math.max(0, Math.round(Number(e.currentTarget.value) || 0)) })}
+                      />
+                    </label>
+                    <label class="block text-xs text-ink-2">
+                      <span class="mb-1 block">角色</span>
+                      <Select
+                        class="h-8 w-full px-2 text-xs"
+                        title="作者附注角色"
+                        value={presetDraft.author_note?.role ?? 'system'}
+                        options={[{ value: 'system', label: 'system' }, { value: 'user', label: 'user' }, { value: 'assistant', label: 'assistant' }]}
+                        onchange={(v) => updateAuthorNote({ role: String(v) })}
+                      />
+                    </label>
+                  </div>
+                  <textarea
+                    class="field min-h-20 rounded-xl px-2.5 py-2 text-xs"
+                    rows="3"
+                    value={presetDraft.author_note?.content ?? ''}
+                    placeholder="注入在指定深度的补充要求"
+                    oninput={(e) => updateAuthorNote({ content: e.currentTarget.value })}
+                  ></textarea>
+                </div>
+              </details>
+            </div>
           </section>
 
-          <details class="group rounded-xl border border-line bg-surface" data-testid="preset-permissions-section" open>
-            <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <details class="group rounded-2xl border border-line bg-surface" data-testid="preset-permissions-section" open>
+            <summary class="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
               <ChevronRight size={14} class="text-ink-3 transition-transform group-open:rotate-90" />
               <span class="mr-auto">预设权限表</span>
               <span class="flex items-center gap-1.5 text-[11px] font-normal text-ink-3">
@@ -975,7 +1114,7 @@
                 <span>{presetPermOverrideCount > 0 ? `已覆盖 ${presetPermOverrideCount} 项` : '跟随全局'}</span>
               </span>
             </summary>
-            <div class="border-t border-line px-3 py-2.5">
+            <div class="border-t border-line px-3.5 py-2.5">
               {#if globalPermissions}
                 <AssistantPermissionsEditor
                   mode="preset"
@@ -998,16 +1137,16 @@
             </div>
           </details>
 
-          <details class="group rounded-xl border border-line bg-surface">
-            {@render cardHeading('采样参数与正则净化')}
-            <div class="grid grid-cols-2 gap-2 border-t border-line px-3 py-2.5">
+          <details class="group rounded-2xl border border-line bg-surface">
+            {@render cardHeading('采样参数与正则净化', presetCleaners.length > 0 ? `正则 ${presetCleaners.length} 条` : undefined)}
+            <div class="grid grid-cols-2 gap-2 border-t border-line px-3.5 py-2.5">
               {#each SAMPLER_FIELDS as f (f.key)}
-                <label class="block text-[11px] text-ink-2">
+                <label class="block text-xs text-ink-2">
                   <span class="mb-1 block">{f.label}</span>
                   <input
                     type="number"
                     step={f.step}
-                    class="field h-8 px-2 text-xs tabular-nums"
+                    class="field h-8 rounded-xl px-2 text-xs tabular-nums"
                     value={presetDraft.sampler?.[f.key] ?? ''}
                     placeholder={f.placeholder}
                     oninput={(e) => updateSampler(f.key, e.currentTarget.value)}
@@ -1015,7 +1154,7 @@
                 </label>
               {/each}
             </div>
-            <div class="border-t border-line p-2.5">
+            <div class="border-t border-line p-3">
               <h4 class="mb-2 text-xs font-medium text-ink">正则净化（{presetCleaners.length}）</h4>
               <RegexCleanerList
                 cleaners={presetCleaners}
@@ -1027,34 +1166,10 @@
               />
             </div>
           </details>
-
-          <div class="flex flex-wrap justify-end gap-1.5">
-            {#if assistantRp.presetLocked}
-              <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={assistant.sending || assistantRp.sessionBusy}
-                onclick={() => void assistantRp.selectSessionPreset(null)}>跟随角色</button>
-            {/if}
-            {#if !assistantRp.presetLocked || assistantRp.activePreset?.id !== presetDraft.id}
-              <button type="button" class="btn min-h-[38px] px-2 text-xs" disabled={assistant.sending || assistantRp.sessionBusy}
-                onclick={() => presetDraft && void assistantRp.selectSessionPreset(presetDraft.id)}>锁定预设</button>
-            {/if}
-          </div>
-
-          {#if !presetDraft.is_default && !presetDraft.is_builtin && !presetDraft.id.startsWith('builtin-')}
-            <div class="flex justify-end">
-              <button
-                type="button"
-                class="btn btn-quiet h-7 gap-1 px-2 text-xs text-danger-text"
-                onclick={async () => {
-                  if (presetDraft && await assistantRp.deletePreset(presetDraft.id)) {
-                    selectedPresetId = null;
-                    presetDraft = null;
-                  }
-                }}
-              ><Trash2 size={12} />删除当前预设</button>
-            </div>
-          {/if}
         {:else}
-          <p class="py-8 text-center text-xs text-ink-3">暂无预设</p>
+          <div class="rounded-2xl border border-dashed border-line bg-surface/70 px-4 py-8 text-center">
+            <p class="text-xs text-ink-3">暂无预设，可在上方新建或导入预设 JSON</p>
+          </div>
         {/if}
       </div>
     {:else if tab === 'lore'}
@@ -1198,11 +1313,71 @@
       </div>
     {/if}
   </div>
+
+  <!-- 底部固定操作栏（独立于滚动区，避免内容透底） -->
+  {#if tab === 'characters' && charDraft}
+    <div class="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-3 py-2.5">
+      {#if savedCharacter}
+        {#if !isViewingActiveCharacter}
+          <button
+            type="button"
+            class="btn h-10 shrink-0 rounded-xl border-accent/30 bg-accent-soft/75 px-3 text-xs font-medium text-accent-text hover:bg-accent-soft"
+            disabled={assistant.sending || assistantRp.sessionBusy || applyingGreeting}
+            onclick={() => savedCharacter && void activateCharacter(savedCharacter)}
+          >设为当前</button>
+        {/if}
+        {#if savedCharacter.first_mes?.trim()}
+          <button
+            type="button"
+            class="btn h-10 shrink-0 gap-1 rounded-xl px-3 text-xs font-medium"
+            disabled={assistant.sending || assistantRp.sessionBusy || applyingGreeting}
+            onclick={() => savedCharacter && void activateCharacter(savedCharacter, true)}
+          ><Play size={12} />应用开场白</button>
+        {/if}
+      {:else}
+        <span class="truncate text-xs text-ink-3">保存后即可设为当前对话角色</span>
+      {/if}
+      <button
+        type="button"
+        class="btn btn-primary ml-auto h-10 shrink-0 rounded-xl px-4 text-xs font-medium"
+        disabled={assistantRp.busy || uploadingAvatar || !charDraft.name.trim()}
+        onclick={() => void saveCharDraft()}
+      >保存角色卡</button>
+    </div>
+  {:else if tab === 'presets' && presetDraft}
+    <div class="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-3 py-2.5">
+      {#if assistantRp.presetLocked}
+        <button
+          type="button"
+          class="btn h-10 shrink-0 rounded-xl px-3 text-xs font-medium"
+          disabled={assistant.sending || assistantRp.sessionBusy}
+          onclick={() => void assistantRp.selectSessionPreset(null)}
+        >恢复跟随角色</button>
+      {/if}
+      {#if !assistantRp.presetLocked || assistantRp.activePreset?.id !== presetDraft.id}
+        <button
+          type="button"
+          class="btn h-10 shrink-0 rounded-xl border-accent/30 bg-accent-soft/75 px-3 text-xs font-medium text-accent-text hover:bg-accent-soft"
+          disabled={assistant.sending || assistantRp.sessionBusy}
+          onclick={() => presetDraft && void assistantRp.selectSessionPreset(presetDraft.id)}
+        >锁定为本会话</button>
+      {/if}
+      <button
+        type="button"
+        class="btn btn-primary ml-auto h-10 shrink-0 rounded-xl px-4 text-xs font-medium"
+        disabled={assistantRp.busy}
+        onclick={() => void savePresetDraft()}
+      >保存预设</button>
+    </div>
+  {/if}
 </div>
 
-{#snippet cardHeading(title: string)}
-  <summary class="flex min-h-[38px] cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
-    <ChevronRight size={14} class="text-ink-3 transition-transform group-open:rotate-90" />
-    {title}
+{#snippet cardHeading(title: string, meta?: string)}
+  <summary class="flex min-h-[42px] cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+    <ChevronRight size={14} class="shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
+    <span class="mr-auto">{title}</span>
+    {#if meta}
+      <span class="shrink-0 text-[11px] font-normal text-ink-3">{meta}</span>
+    {/if}
   </summary>
 {/snippet}

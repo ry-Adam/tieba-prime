@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import AlertCircle from 'lucide-svelte/icons/alert-circle';
   import { uniqueKey } from '$lib/utils/dedupe';
   import ArrowRight from 'lucide-svelte/icons/arrow-right';
@@ -101,16 +102,14 @@
     </h4>
     <div class="flex min-w-0 items-center gap-2 sm:max-w-full sm:flex-[1_1_16rem] sm:justify-end">
       {#if availableForums.length > 1}
-        <select
-          class="field h-9 min-w-0 flex-1 truncate text-sm sm:max-w-52"
-          aria-label="选择回放贴吧"
+        <Select
+          class="h-9 min-w-0 flex-1 text-sm sm:max-w-52"
+          ariaLabel="选择回放贴吧"
+          title="选择回放贴吧"
           value={activeForum?.fid ?? ''}
-          onchange={(e) => (selectedFid = Number(e.currentTarget.value))}
-        >
-          {#each availableForums as f, __i (uniqueKey(f.fid, __i))}
-            <option value={f.fid}>{forumTitle(f.fname)}</option>
-          {/each}
-        </select>
+          options={availableForums.map((f) => ({ value: f.fid, label: forumTitle(f.fname) }))}
+          onchange={(v) => (selectedFid = Number(v))}
+        />
       {/if}
 
       <button

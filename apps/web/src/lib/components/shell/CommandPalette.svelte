@@ -111,7 +111,16 @@
       id: `u-${u.portrait}`,
       label: displayName(u),
       user: u,
-      run: () => ui.openProfile(u.portrait),
+      run: () => {
+        data.seedUser({
+          portrait: u.portrait,
+          nick_name: u.nick_name,
+          user_name: u.user_name,
+          avatar_url: u.avatar_url,
+          ip_location: u.ip_location,
+        });
+        ui.openProfile(u.portrait);
+      },
     })),
   );
 

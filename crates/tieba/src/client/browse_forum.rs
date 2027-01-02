@@ -556,6 +556,13 @@ impl RealTiebaClient {
         query: &crate::gateway::ForumThreadsQuery,
         b: &str,
     ) -> Result<crate::gateway::ForumFeedResult> {
+        let resolved_name: String;
+        let name = if name.trim().is_empty() && fid > 0 {
+            resolved_name = self.forum_name(fid).await?;
+            resolved_name.as_str()
+        } else {
+            name
+        };
         // 自定义原生分区 tab_id -> 仅对通用分区调用 /c/f/frs/generalTabList（签名表单 JSON 接口），
         // 避免精华/视频/直播等非通用标签多出一次无效 RTT。
         if let Some(tab_id) = query

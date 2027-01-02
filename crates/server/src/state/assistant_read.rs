@@ -104,18 +104,18 @@ impl ServerAssistantExecutor {
                         (f.fid, f.fname)
                     }
                 } else if let Some(id) = raw_fid {
-                    let cached_name = s
-                        .store
-                        .get_forum(id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .map(|f| f.fname)
-                        .unwrap_or_default();
-                    if !cached_name.trim().is_empty() {
-                        s.tieba.seed_forum_name_cache(id, &cached_name);
-                    }
-                    (id, cached_name)
+                    let resolved = s.resolve_forum_by_fid(id, &bduss, stoken.as_deref()).await;
+                    let candidate = resolved.fname.trim();
+                    let resolved_name = if !candidate.is_empty()
+                        && !candidate.starts_with("fid_")
+                        && !candidate.starts_with("贴吧 #")
+                    {
+                        s.tieba.seed_forum_name_cache(id, candidate);
+                        candidate.to_string()
+                    } else {
+                        String::new()
+                    };
+                    (id, resolved_name)
                 } else {
                     return Err(anyhow!("请提供贴吧名称或贴吧编号"));
                 };
@@ -154,6 +154,10 @@ impl ServerAssistantExecutor {
                     .clamp(1, 500) as u32;
                 let (_, bduss, _) = s.auth_tuple_or_guest(None).await?;
                 let detail = s.tieba.get_posts(tid, page, false, &bduss).await?;
+                if detail.thread.fid > 0 && !detail.thread.fname.trim().is_empty() {
+                    s.tieba
+                        .seed_forum_name_cache(detail.thread.fid, &detail.thread.fname);
+                }
                 let image_count: usize = detail.posts.iter().map(|p| p.images.len()).sum();
                 let summary = if image_count > 0 {
                     format!(
@@ -546,14 +550,19 @@ impl ServerAssistantExecutor {
                     .get("fid")
                     .and_then(Value::as_i64)
                     .ok_or_else(|| anyhow!("缺少贴吧编号 fid"))?;
-                let fname = s
-                    .store
-                    .get_forum(fid)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|f| f.fname)
-                    .unwrap_or_default();
+                let (_, bduss, stoken) = s.auth_tuple_or_guest(None).await?;
+                let resolved = s.resolve_forum_by_fid(fid, &bduss, stoken.as_deref()).await;
+                let fname = {
+                    let candidate = resolved.fname.trim();
+                    if !candidate.is_empty()
+                        && !candidate.starts_with("fid_")
+                        && !candidate.starts_with("贴吧 #")
+                    {
+                        candidate.to_string()
+                    } else {
+                        String::new()
+                    }
+                };
                 let profile =
                     crate::history_analysis::resolve_effective_profile(s, fid, &fname).await?;
                 Ok((

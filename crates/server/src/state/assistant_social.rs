@@ -68,10 +68,16 @@ impl ServerAssistantExecutor {
                 if fid <= 0 {
                     return Err(anyhow!("未能识别帖子所属贴吧编号 fid，请提供 fid"));
                 }
-                if fname.is_empty()
-                    && let Ok(Some(f)) = s.store.get_forum(fid).await
-                {
-                    fname = f.fname;
+                if fname.is_empty() {
+                    let (_, bduss, stoken) = s.auth_tuple_or_guest(None).await?;
+                    let resolved = s.resolve_forum_by_fid(fid, &bduss, stoken.as_deref()).await;
+                    let candidate = resolved.fname.trim();
+                    if !candidate.is_empty()
+                        && !candidate.starts_with("fid_")
+                        && !candidate.starts_with("贴吧 #")
+                    {
+                        fname = candidate.to_string();
+                    }
                 }
                 let quote_id = args
                     .get("quote_pid")

@@ -71,6 +71,7 @@ export function openDeepLink(kind: string, target: unknown): void {
 
   switch (kind) {
     case 'user': {
+      // 打开/替换档案抽屉本身，不收起抽屉；全屏助手盖着它时要让位
       const query = str('portrait', 'tieba_uid', 'query', 'user_name');
       if (query) return ui.openProfile(query);
       break;
@@ -78,6 +79,7 @@ export function openDeepLink(kind: string, target: unknown): void {
     case 'thread': {
       const tid = num('tid') ?? Number(scalar);
       if (Number.isSafeInteger(tid) && tid > 0) {
+        ui.dismissForNavigation();
         return workspace.openThread({
           tid,
           fid: num('fid'),
@@ -94,35 +96,51 @@ export function openDeepLink(kind: string, target: unknown): void {
       const fid = num('fid');
       const section = str('section') as ForumSection | undefined;
       const known = fid !== undefined ? data.forum(fid) : undefined;
-      if (known) return workspace.openForum(known.fid, known.fname, section);
+      if (known) {
+        ui.dismissForNavigation();
+        return workspace.openForum(known.fid, known.fname, section);
+      }
       if (fid !== undefined && fid > 0) {
+        ui.dismissForNavigation();
         return workspace.openForum(fid, str('fname') ?? '', section);
       }
       const fname = str('fname');
-      if (fname) return openForumByName(fname);
+      if (fname) {
+        ui.dismissForNavigation();
+        return openForumByName(fname);
+      }
       break;
     }
     case 'web': {
       const url = str('url');
-      if (url) return openWebUrl(url);
+      if (url) {
+        ui.dismissForNavigation();
+        return openWebUrl(url);
+      }
       break;
     }
     case 'loop_ban':
+      ui.dismissForNavigation();
       workspace.batchSection = 'loop';
       return workspace.openPage('batch');
     case 'batch_job':
+      ui.dismissForNavigation();
       workspace.batchSection = 'batch';
       return workspace.openPage('batch');
     case 'review':
+      ui.dismissForNavigation();
       return workspace.openPage('inbox');
     case 'account':
+      ui.dismissForNavigation();
       return workspace.openSettings('accounts');
     case 'rule':
+      ui.dismissForNavigation();
       return workspace.openPage('rules');
     case 'inbox':
     case 'rules':
     case 'batch':
     case 'settings':
+      ui.dismissForNavigation();
       return workspace.openPage(kind as PageKey);
   }
   ui.toast('这条内容已经找不到了', 'danger');

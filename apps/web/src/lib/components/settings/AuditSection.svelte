@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from '$lib/components/ui/Select.svelte';
   import { uniqueKey } from '$lib/utils/dedupe';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
   import Trash2 from 'lucide-svelte/icons/trash-2';
@@ -314,13 +315,19 @@
 
   {#if mode === 'logs'}
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <select class="field h-8 w-auto text-xs" bind:value={actor} aria-label="按来源筛选">
-        <option value="">全部来源</option>
-        <option value="user">手动操作</option>
-        <option value="patrol">自动巡检</option>
-        <option value="assistant">贴吧助手</option>
-        <option value="system">自动任务</option>
-      </select>
+      <Select
+        class="h-8 w-auto min-w-28 text-xs"
+        bind:value={actor}
+        ariaLabel="按来源筛选"
+        title="按来源筛选"
+        options={[
+          { value: '', label: '全部来源' },
+          { value: 'user', label: '手动操作' },
+          { value: 'patrol', label: '自动巡检' },
+          { value: 'assistant', label: '贴吧助手' },
+          { value: 'system', label: '自动任务' },
+        ]}
+      />
     </div>
 
     {#if logs.error}
@@ -387,7 +394,14 @@
             <button
               type="button"
               class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-              onclick={() => ui.openProfile(entry.portrait)}
+              onclick={() => {
+                data.seedUser({
+                  portrait: entry.portrait,
+                  nick_name: entry.name,
+                  avatar_url: entry.avatar_url,
+                });
+                ui.openProfile(entry.portrait);
+              }}
             >
               <Avatar src={entry.avatar_url} name={entry.name} size={32} />
               <span class="min-w-0 flex-1">
